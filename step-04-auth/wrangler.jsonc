@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while graded.
+  "name": "learn-mcp-step-04",
+  "main": "src/index.ts",
+  // No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
+  "compatibility_date": "2026-11-29",
+  // The notes live in Workers KV. Step 04 has its own namespace, so it never
+  // shares a store with step 03's live Worker
+  // (created with `npx wrangler kv namespace create NOTES`).
+    "kv_namespaces": [
+   
+    { "binding": "NOTES", "id": "ff176c20f1624e069b1552fef30a2056" }
+  ],
+  // Better Auth's database: users, sessions, companies, members, OAuth
+  // clients and tokens. Auth data only, never business data
+  // (created with `npx wrangler d1 create learn-mcp-step-04-auth`).
+    "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "fe3e433a-8b58-487a-aa4e-9bc89ee46569",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // The Worker's public origin. Better Auth builds the token issuer and its
+    // endpoint URLs from it, and the MCP resource is <this>/mcp.
+    // .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.
+    "BETTER_AUTH_URL": "https://learn-mcp-step-04.uzma-mcp.workers.dev"
+  },
+  // Secrets are declared by NAME only, so `wrangler types` knows about them and
+  // `wrangler dev` warns if one is missing. The values never go in this file:
+  // `npx wrangler secret put BETTER_AUTH_SECRET` for production, .dev.vars locally.
+  "secrets": { "required": ["BETTER_AUTH_SECRET"] }
+}

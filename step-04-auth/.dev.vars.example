@@ -1,0 +1,9 @@
+# Local secrets for `wrangler dev` go in .dev.vars (never committed).
+# Copy this file to .dev.vars and replace the placeholder.
+
+# Signs and encrypts Better Auth's cookies and tokens. Generate your own
+# (at least 32 random bytes); never reuse the production value locally.
+BETTER_AUTH_SECRET=replace-with-a-long-random-secret
+
+# Local dev runs on this origin, so it overrides the deployed URL in wrangler.jsonc.
+BETTER_AUTH_URL=http://localhost:8787

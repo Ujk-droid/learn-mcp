@@ -1,0 +1,2 @@
+# Local secrets for `wrangler dev` go in .dev.vars (never committed).
+# Step 03 has no auth and no upstream APIs, so no secrets are needed yet.

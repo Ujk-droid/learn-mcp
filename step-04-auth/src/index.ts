@@ -93,7 +93,19 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-/** A JSON-RPC error with a matching HTTP status, for refusals before MCP runs. */
+// Where a client finds out how to sign in (RFC 9728), as requireMcpAuth's own 401s say.
+const RESOURCE_METADATA_URL = new URL("/.well-known/oauth-protected-resource/mcp", env.BETTER_AUTH_URL).href;
+
+/**
+ * A JSON-RPC error with a matching HTTP status, for refusals before MCP runs.
+ * A 401 carries the same WWW-Authenticate challenge as requireMcpAuth's, so
+ * the client knows to send the user through sign-in again. A 403 doesn't:
+ * signing in again wouldn't help someone who was removed from the company.
+ */
 function jsonRpcError(status: 401 | 403, message: string): Response {
-  return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message } }, { status });
+  const headers: Record<string, string> = {};
+  if (status === 401) {
+    headers["www-authenticate"] = `Bearer error="invalid_token", resource_metadata="${RESOURCE_METADATA_URL}"`;
+  }
+  return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message } }, { status, headers });
 }

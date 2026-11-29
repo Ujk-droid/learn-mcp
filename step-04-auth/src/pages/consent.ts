@@ -23,8 +23,23 @@ export async function consentPage(request: Request): Promise<Response> {
   const oauthQuery = url.search.slice(1);
 
   // Only show a consent screen for a request Better Auth itself signed and
-  // that hasn't expired. A hand-made /consent link gets nothing.
-  if (!oauthQuery || !(await verifyOAuthQueryParams(oauthQuery, env.BETTER_AUTH_SECRET))) {
+  // that hasn't expired. A hand-made /consent link gets nothing, and neither
+  // does a signed link with something added to it afterwards: everything
+  // this page displays must come from the signed part.
+  if (
+    !oauthQuery ||
+    !onlySignedParams(url.searchParams) ||
+    !(await verifyOAuthQueryParams(oauthQuery, env.BETTER_AUTH_SECRET))
+  ) {
+    return messagePage("This link has expired", "Start connecting again from Claude or ChatGPT.", 400);
+  }
+
+  // Where the browser goes after Allow or Deny. Better Auth already checked
+  // it exactly against the client's registered redirect URIs. A desktop
+  // app's custom scheme (com.example.app:/callback) has no host, so we
+  // show its scheme instead.
+  const returnHost = destinationOf(single(url.searchParams, "redirect_uri"));
+  if (!returnHost) {
     return messagePage("This link has expired", "Start connecting again from Claude or ChatGPT.", 400);
   }
 
@@ -34,7 +49,7 @@ export async function consentPage(request: Request): Promise<Response> {
     return Response.redirect(new URL(`/sign-in${url.search}`, url).href, 302);
   }
 
-  const clientId = url.searchParams.get("client_id") ?? "";
+  const clientId = single(url.searchParams, "client_id") ?? "";
   let clientName = "An app";
   try {
     const client = await auth.api.getOAuthClientPublic({ query: { client_id: clientId }, headers: request.headers });
@@ -53,18 +68,31 @@ export async function consentPage(request: Request): Promise<Response> {
     return messagePage("No company", "Your account isn't in a company yet, so it can't connect.", 403);
   }
 
-  const scopes = (url.searchParams.get("scope") ?? "").split(" ").filter(Boolean);
+  const scopes = (single(url.searchParams, "scope") ?? "").split(" ").filter(Boolean);
   const scopeItems = scopes.map((s) => `<li>${escapeHtml(SCOPE_WORDS[s] ?? s)}</li>`).join("");
 
   // client_name is chosen by whoever registered the client, so it's
-  // escaped like everything else, and the client_id (for CIMD clients, the
-  // URL of the app's own description) is shown so the user can check it.
+  // escaped like everything else, and it proves nothing: anyone can register
+  // an app called "Claude". What the user CAN judge is where the app's
+  // identity lives and where the browser goes next:
+  // - a CIMD client's id is an https URL on the app's own website (Claude's
+  //   and ChatGPT's are on claude.ai and chatgpt.com), so we name that site;
+  // - a DCR client registered itself with a random id, so we say its name
+  //   wasn't checked.
+  const cimdHost = clientId.startsWith("https://") ? hostOf(clientId) : undefined;
+  const identityLine = cimdHost
+    ? `Identified by its website: <strong>${escapeHtml(cimdHost)}</strong>`
+    : `<strong>This app registered itself, so its name hasn't been checked.</strong>
+       Only allow it if you started connecting from it just now.`;
+
   return htmlPage("Allow access", (nonce) => `
 <h1>Allow ${escapeHtml(clientName)} to use your sales assistant?</h1>
 <p class="lead">Signed in as <strong>${escapeHtml(session.user.email)}</strong>,
 in <strong>${escapeHtml(company.name)}</strong>.</p>
 <p>It will be able to read, create and delete <strong>your</strong> notes in this company, and to:</p>
 <ul>${scopeItems}</ul>
+<p>${identityLine}</p>
+<p>After you choose, you'll go back to <strong>${escapeHtml(returnHost)}</strong>.</p>
 <p class="muted">App id: ${escapeHtml(clientId)}</p>
 <div class="row">
   <button class="secondary" id="deny" type="button">Deny</button>
@@ -95,6 +123,47 @@ async function decide(accept) {
 document.getElementById("allow").addEventListener("click", () => decide(true));
 document.getElementById("deny").addEventListener("click", () => decide(false));
 </script>`);
+}
+
+/**
+ * True if every parameter on the URL is one Better Auth signed (listed in
+ * ba_param), apart from the signature fields themselves. Extra parameters
+ * wouldn't break the signature check, but they could change what this page
+ * reads, e.g. a second redirect_uri showing a reassuring host.
+ */
+function onlySignedParams(params: URLSearchParams): boolean {
+  const signed = new Set(params.getAll("ba_param"));
+  for (const key of params.keys()) {
+    if (key !== "sig" && key !== "ba_param" && !signed.has(key)) return false;
+  }
+  return true;
+}
+
+/** The parameter's value if it appears exactly once, otherwise undefined. */
+function single(params: URLSearchParams, name: string): string | undefined {
+  const values = params.getAll(name);
+  return values.length === 1 ? values[0] : undefined;
+}
+
+/** The host of a URL (e.g. "claude.ai"), or undefined if it has none. */
+function hostOf(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    return new URL(value).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where a redirect URI leads: its host, or for a custom scheme, the scheme. */
+function destinationOf(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.host || url.protocol;
+  } catch {
+    return undefined;
+  }
 }
 
 function messagePage(title: string, message: string, status: number): Response {

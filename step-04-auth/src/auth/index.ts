@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { betterAuth } from "better-auth";
 import { sharedAuthOptions } from "./options";
+import { requireStrongSecret } from "./secret";
 
 /**
  * The Better Auth instance: this Worker's OAuth authorization server.
@@ -19,7 +20,8 @@ export const auth = betterAuth({
 
   // Signs and encrypts cookies and tokens. A Wrangler secret in production
   // and a line in .dev.vars locally; never in code or wrangler.jsonc.
-  secret: env.BETTER_AUTH_SECRET,
+  // A missing, short or placeholder secret stops the Worker (see secret.ts).
+  secret: requireStrongSecret(env.BETTER_AUTH_SECRET),
 
   // Sign in with an email and password. No email sender exists yet, so
   // addresses aren't verified; don't rely on an email being proven.

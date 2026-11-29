@@ -5,17 +5,25 @@
   "main": "src/index.ts",
   // No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
   "compatibility_date": "2026-11-29",
+  // The live URL is <name>.<subdomain>.workers.dev, so keep workers.dev on,
+  // and say so explicitly rather than relying on the default.
+  "workers_dev": true,
+  // No preview URLs. Each upload would otherwise also get its own public
+  // <version>-learn-mcp-step-04.<subdomain>.workers.dev URL, running that
+  // version's code against the SAME production D1, KV and secret, and a valid
+  // token is accepted there too. An old version with a bug would stay
+  // reachable after you fixed it. We test locally and with the Inspector instead.
+  "preview_urls": false,
   // The notes live in Workers KV. Step 04 has its own namespace, so it never
   // shares a store with step 03's live Worker
   // (created with `npx wrangler kv namespace create NOTES`).
-    "kv_namespaces": [
-   
+  "kv_namespaces": [
     { "binding": "NOTES", "id": "ff176c20f1624e069b1552fef30a2056" }
   ],
   // Better Auth's database: users, sessions, companies, members, OAuth
   // clients and tokens. Auth data only, never business data
   // (created with `npx wrangler d1 create learn-mcp-step-04-auth`).
-    "d1_databases": [
+  "d1_databases": [
     {
       "binding": "DB",
       "database_name": "learn-mcp-step-04-auth",

@@ -25,16 +25,23 @@ export interface TestUser {
   userId?: string;
 }
 
-let nextUser = 0;
+let nextIp = 0;
+/**
+ * A distinct documentation-range IP per call, so Better Auth's per-IP rate
+ * limits (sign-in, client registration) don't trip across the whole suite.
+ */
+export function freshIp(): string {
+  nextIp += 1;
+  return `198.51.${Math.floor(nextIp / 250)}.${(nextIp % 250) + 1}`;
+}
+
 /** A brand-new user (not yet signed up). Unique per call. */
 export function newUser(name: string): TestUser {
-  nextUser += 1;
+  const ip = freshIp();
   return {
     name,
-    // A distinct documentation-range IP per user, so sign-in rate limits
-    // (a few per 10 seconds per IP) don't trip across the whole suite.
-    ip: `198.51.${Math.floor(nextUser / 250)}.${(nextUser % 250) + 1}`,
-    email: `${name.toLowerCase()}.${Date.now()}.${nextUser}@example.com`,
+    ip,
+    email: `${name.toLowerCase()}.${Date.now()}.${nextIp}@example.com`,
     password: "correct horse battery staple",
   };
 }
@@ -66,7 +73,7 @@ export async function registerClient(name = "Test MCP client"): Promise<string> 
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
     }),
-  });
+  }, freshIp());
   expect(response.status, await response.clone().text()).toBe(201);
   return ((await response.json()) as { client_id: string }).client_id;
 }

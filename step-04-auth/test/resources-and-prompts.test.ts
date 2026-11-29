@@ -1,56 +1,11 @@
 import { exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
+import { connect, newUser, ORIGIN, rpc as rpcAs, rpcOk as rpcOkAs } from "./helpers";
 
-const PROTOCOL_VERSION = "2026-07-28";
-
-type RpcReply<T> = { id: number; result?: T; error?: { code: number; message: string } };
-
-/** The request headers the 2026-07-28 Streamable HTTP binding requires. */
-function headersFor(method: string, params: Record<string, unknown>) {
-  const headers: Record<string, string> = {
-    "content-type": "application/json",
-    accept: "application/json, text/event-stream",
-    "mcp-protocol-version": PROTOCOL_VERSION,
-    "mcp-method": method,
-  };
-  // Mcp-Name mirrors params.name (tools, prompts) or params.uri (resources).
-  const name = params.name ?? params.uri;
-  if (typeof name === "string") headers["mcp-name"] = name;
-  return headers;
-}
-
-function bodyFor(method: string, params: Record<string, unknown>, id: number) {
-  return JSON.stringify({
-    jsonrpc: "2.0",
-    id,
-    method,
-    params: {
-      ...params,
-      // No handshake: every request carries its version and capabilities.
-      _meta: {
-        "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-        "io.modelcontextprotocol/clientCapabilities": {},
-      },
-    },
-  });
-}
-
-/** Sends any JSON-RPC request through the Worker's real fetch handler. */
-async function rpc<T>(method: string, params: Record<string, unknown> = {}, id = 1): Promise<RpcReply<T>> {
-  const response = await exports.default.fetch("http://example.com/mcp", {
-    method: "POST",
-    headers: headersFor(method, params),
-    body: bodyFor(method, params, id),
-  });
-  expect(response.status).toBe(200);
-  return (await response.json()) as RpcReply<T>;
-}
-
-async function rpcOk<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-  const reply = await rpc<T>(method, params);
-  expect(reply.error).toBeUndefined();
-  return reply.result!;
-}
+// Every request is made as one signed-in user, with a real access token.
+let token: string;
+const rpc = <T>(method: string, params: Record<string, unknown> = {}) => rpcAs<T>(token, method, params);
+const rpcOk = <T>(method: string, params: Record<string, unknown> = {}) => rpcOkAs<T>(token, method, params);
 
 type Resource = { uri: string; name: string; description?: string; mimeType?: string };
 type ToolResult = { isError?: boolean; structuredContent?: Record<string, unknown> };
@@ -69,7 +24,8 @@ async function listResourceUris() {
 
 describe("notes as resources", () => {
   beforeAll(async () => {
-    await exports.default.fetch("http://example.com/"); // warm up module loading
+    await exports.default.fetch(`${ORIGIN}/`); // warm up module loading
+    token = await connect(newUser("Resources"));
   }, 60_000);
 
   it("advertises the note://{id} resource template", async () => {
@@ -119,6 +75,10 @@ describe("notes as resources", () => {
 });
 
 describe("summarize_notes prompt", () => {
+  beforeAll(async () => {
+    token ??= await connect(newUser("Prompts"));
+  }, 60_000);
+
   it("is listed with an optional tag argument", async () => {
     const { prompts } = await rpcOk<{ prompts: { name: string; arguments?: { name: string; required?: boolean }[] }[] }>(
       "prompts/list",

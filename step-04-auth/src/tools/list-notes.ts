@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { Identity } from "../identity";
 import { InvalidCursorError, listNotes, noteSummarySchema } from "../notes/store";
 import { toolError } from "./errors";
 
@@ -24,13 +25,13 @@ const outputSchema = z.object({
   nextCursor: z.string().optional().describe("Pass as cursor to get more notes. Absent when there are no more."),
 });
 
-export function registerListNotes(server: McpServer): void {
+export function registerListNotes(server: McpServer, identity: Identity): void {
   server.registerTool(
     "list_notes",
     {
       title: "List notes",
       description:
-        "Lists saved sales notes as summaries: id, title, category, account and creation time, without the full text. " +
+        "Lists the signed-in user's saved sales notes as summaries: id, title, category, account and creation time, without the full text. " +
         "Use it to see what notes exist or to find a note's id. For one note's full text, use get_note with that id. " +
         "Returns up to `limit` notes per page; if nextCursor is present, more notes exist.",
       inputSchema,
@@ -45,7 +46,7 @@ export function registerListNotes(server: McpServer): void {
     async ({ limit, cursor }) => {
       let page: Awaited<ReturnType<typeof listNotes>>;
       try {
-        page = await listNotes(limit, cursor);
+        page = await listNotes(identity, limit, cursor);
       } catch (error) {
         if (error instanceof InvalidCursorError) {
           return toolError("That cursor is invalid or has expired. Call list_notes again without cursor to start from the first page.");

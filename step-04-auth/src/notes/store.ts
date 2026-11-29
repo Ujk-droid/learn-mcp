@@ -1,13 +1,21 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import type { Identity } from "../identity";
 
 /**
  * Notes live in Workers KV (the NOTES binding), never in the Worker's memory.
  * Cloudflare runs many short-lived copies of this Worker, so a note kept in a
  * module-level Map would exist only in the copy that created it.
  *
- * There is no sign-in yet, so every connected user shares one list of
- * notes. Step 04 makes notes per user.
+ * Every note belongs to one user in one company. Each key starts with both:
+ *
+ *   org:<orgId>:user:<userId>:note:<noteId>
+ *
+ * and every function here takes the caller's verified identity and builds
+ * the key from it. A note id alone can never reach another user's note,
+ * because the id is only the LAST part of the key, and listing reads only the
+ * caller's own prefix. Company first, so a later step can list or delete a
+ * whole company's data with one prefix.
  */
 
 export const NOTE_CATEGORIES = ["call", "meeting", "email", "follow_up", "general"] as const;
@@ -35,10 +43,13 @@ export const noteSummarySchema = noteSchema.omit({ body: true });
 export type NoteSummary = z.infer<typeof noteSummarySchema>;
 type NoteMetadata = Omit<NoteSummary, "id">;
 
-const PREFIX = "note:";
-const keyFor = (id: string) => `${PREFIX}${id}`;
+/** Whose notes: the verified company and user, never tool input. */
+export type NoteOwner = Pick<Identity, "orgId" | "userId">;
 
-export async function createNote(input: Omit<Note, "id" | "createdAt">): Promise<Note> {
+const prefixFor = (owner: NoteOwner) => `org:${owner.orgId}:user:${owner.userId}:note:`;
+const keyFor = (owner: NoteOwner, id: string) => `${prefixFor(owner)}${id}`;
+
+export async function createNote(owner: NoteOwner, input: Omit<Note, "id" | "createdAt">): Promise<Note> {
   const note: Note = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), ...input };
   const metadata: NoteMetadata = {
     title: note.title,
@@ -46,13 +57,13 @@ export async function createNote(input: Omit<Note, "id" | "createdAt">): Promise
     account: note.account,
     createdAt: note.createdAt,
   };
-  await env.NOTES.put(keyFor(note.id), JSON.stringify(note), { metadata });
+  await env.NOTES.put(keyFor(owner, note.id), JSON.stringify(note), { metadata });
   return note;
 }
 
-/** Returns the note, or undefined if there is no note with that id. */
-export async function getNote(id: string): Promise<Note | undefined> {
-  const raw = await env.NOTES.get(keyFor(id), "json");
+/** Returns the owner's note, or undefined if they have no note with that id. */
+export async function getNote(owner: NoteOwner, id: string): Promise<Note | undefined> {
+  const raw = await env.NOTES.get(keyFor(owner, id), "json");
   if (raw === null) return undefined;
   // Parse what we read back, so a malformed entry fails here, not in a tool.
   return noteSchema.parse(raw);
@@ -69,7 +80,7 @@ const CURSOR_MARK = "nc1.";
  * since ids are UUIDs), so we sort each page newest first.
  * Throws InvalidCursorError for a cursor this server did not issue.
  */
-export async function listNotes(limit: number, cursor?: string) {
+export async function listNotes(owner: NoteOwner, limit: number, cursor?: string) {
   let kvCursor: string | undefined;
   if (cursor !== undefined) {
     if (!cursor.startsWith(CURSOR_MARK) || cursor.length === CURSOR_MARK.length) {
@@ -80,7 +91,10 @@ export async function listNotes(limit: number, cursor?: string) {
 
   let page: KVNamespaceListResult<NoteMetadata, string>;
   try {
-    page = await env.NOTES.list<NoteMetadata>({ prefix: PREFIX, limit, cursor: kvCursor });
+    // The prefix is what keeps the list to this user's notes. Even a cursor
+    // copied from another user's list can't escape it.
+    const prefix = prefixFor(owner);
+    page = await env.NOTES.list<NoteMetadata>({ prefix, limit, cursor: kvCursor });
   } catch (error) {
     // KV in production may also reject a tampered or expired cursor.
     if (kvCursor) throw new InvalidCursorError();
@@ -89,19 +103,19 @@ export async function listNotes(limit: number, cursor?: string) {
 
   const notes: NoteSummary[] = page.keys
     .filter((key) => key.metadata) // skip any entry written without metadata
-    .map((key) => ({ id: key.name.slice(PREFIX.length), ...key.metadata! }))
+    .map((key) => ({ id: key.name.slice(prefixFor(owner).length), ...key.metadata! }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   return { notes, nextCursor: page.list_complete ? undefined : `${CURSOR_MARK}${page.cursor}` };
 }
 
-/** Deletes the note. Returns false if there was no note with that id. */
-export async function deleteNote(id: string): Promise<boolean> {
+/** Deletes the owner's note. Returns false if they had no note with that id. */
+export async function deleteNote(owner: NoteOwner, id: string): Promise<boolean> {
   // KV's delete succeeds even for a missing key, so check first to give the
   // model an honest "not found" instead of a false "deleted".
-  const existing = await env.NOTES.get(keyFor(id));
+  const existing = await env.NOTES.get(keyFor(owner, id));
   if (existing === null) return false;
-  await env.NOTES.delete(keyFor(id));
+  await env.NOTES.delete(keyFor(owner, id));
   return true;
 }
 

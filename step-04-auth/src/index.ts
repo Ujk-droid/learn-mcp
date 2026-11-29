@@ -1,11 +1,18 @@
+import { env } from "cloudflare:workers";
+import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, type StatelessMcpHandler } from "agents/mcp/server";
 import { auth } from "./auth";
+import { mcpResourceUrl } from "./auth/options";
+import { identityFrom, resolveIdentity, withIdentity } from "./identity";
 import { safeNotifier } from "./notify";
+import { consentPage } from "./pages/consent";
+import { signInPage } from "./pages/sign-in";
 import { createServer } from "./server";
 
 // Created once per isolate, when the Worker starts. The handler holds only
 // configuration (the route and the factory), never data about a request:
-// for each request it calls the factory to get a fresh McpServer.
+// for each request it calls the factory to get a fresh McpServer, built for
+// that request's verified caller (read from the SDK's per-request authInfo).
 //
 // The factory passes in handler.notify, so tools can announce "the resource
 // list changed". It only runs per request, after `handler` exists.
@@ -13,10 +20,48 @@ import { createServer } from "./server";
 // Workers won't let one request write to another request's open stream. So
 // from a stateless Worker the notification rarely reaches a listening client;
 // clients re-list instead. A Durable Object (step 11) fixes that.
-const handler: StatelessMcpHandler = createMcpHandler(() => createServer(notify), { route: "/mcp" });
+const handler: StatelessMcpHandler = createMcpHandler(
+  ({ authInfo }) => createServer(identityFrom(authInfo), notify),
+  { route: "/mcp" },
+);
 
 // A failed notification is logged, never allowed to fail a create or delete.
 const notify = safeNotifier(handler.notify);
+
+const MCP_RESOURCE = mcpResourceUrl(env.BETTER_AUTH_URL);
+
+/**
+ * /mcp behind sign-in. requireMcpAuth checks the bearer token's signature
+ * (against our own signing keys), issuer, audience (this server's /mcp URL)
+ * and expiry. With no token or a bad one, it answers 401 with a
+ * WWW-Authenticate header pointing at /.well-known/oauth-protected-resource,
+ * which is how Claude and ChatGPT discover where to sign the user in.
+ *
+ * With a good token, we look up the caller's CURRENT role in their company
+ * (resolveIdentity) and only then hand the request to the MCP handler.
+ */
+const protectedMcp = requireMcpAuth(
+  auth,
+  async (request, claims) => {
+    const result = await resolveIdentity(claims);
+    if (!result.ok) return jsonRpcError(result.status, result.message);
+
+    const scopes = typeof claims.scope === "string" ? claims.scope.split(" ").filter(Boolean) : [];
+    return handler.fetch(request, {
+      authInfo: withIdentity(
+        {
+          token: request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "",
+          clientId: result.identity.clientId,
+          scopes,
+          expiresAt: claims.exp,
+          resource: new URL(MCP_RESOURCE),
+        },
+        result.identity,
+      ),
+    });
+  },
+  { resource: MCP_RESOURCE },
+);
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
@@ -33,12 +78,22 @@ export default {
       return auth.handler(request);
     }
 
-    // The MCP endpoint (Streamable HTTP). Not protected yet: requiring a
-    // token here is the next part of this step.
+    // The two pages Better Auth sends the browser to during sign-in.
+    if (request.method === "GET" && pathname === "/sign-in") return signInPage();
+    if (request.method === "GET" && pathname === "/consent") return consentPage(request);
+
     if (pathname === "/mcp") {
-      return handler(request, env, ctx);
+      // A browser's CORS preflight carries no token by design, and the
+      // handler answers it with CORS headers only, touching no data.
+      if (request.method === "OPTIONS") return handler(request, env, ctx);
+      return protectedMcp(request);
     }
 
     return new Response("Not found", { status: 404 });
   },
 } satisfies ExportedHandler<Env>;
+
+/** A JSON-RPC error with a matching HTTP status, for refusals before MCP runs. */
+function jsonRpcError(status: 401 | 403, message: string): Response {
+  return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message } }, { status });
+}

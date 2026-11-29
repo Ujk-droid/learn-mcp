@@ -25,10 +25,15 @@ export type Role = (typeof ROLES)[number];
 /** The scopes a client may ask for. These are the standard OpenID ones. */
 export const SCOPES = ["openid", "profile", "email", "offline_access"];
 
+/**
+ * The MCP endpoint is the protected resource. Its URL is the audience every
+ * access token is bound to, so a token minted for another server is refused.
+ * The auth server and the /mcp check both use this, so they always agree.
+ */
+export const mcpResourceUrl = (baseUrl: string) => new URL("/mcp", baseUrl).href;
+
 export function sharedAuthOptions(baseUrl: string) {
-  // The MCP endpoint is the protected resource. Its URL is the audience every
-  // access token is bound to, so a token minted for another server is refused.
-  const mcpResource = new URL("/mcp", baseUrl).href;
+  const mcpResource = mcpResourceUrl(baseUrl);
 
   return {
     // The public origin of this Worker, e.g. https://learn-mcp-step-04.<you>.workers.dev.
@@ -54,7 +59,7 @@ export function sharedAuthOptions(baseUrl: string) {
       // and ChatGPT sign in through, configured for MCP's 2026-07-28 profile.
       mcp({
         // Where the browser goes to sign in, and to approve the client.
-        // These pages are served by the Worker (next part of this step).
+        // Both are small pages served by this Worker (src/pages/).
         loginPage: "/sign-in",
         consentPage: "/consent",
         // Tokens are audience-bound to this URL, and it's published in the

@@ -1,5 +1,6 @@
 import type { McpServer, ServerNotifier } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { Identity } from "../identity";
 import { ACCOUNT_MAX, BODY_MAX, createNote, NOTE_CATEGORIES, noteSchema, TITLE_MAX } from "../notes/store";
 
 const inputSchema = z.object({
@@ -28,13 +29,13 @@ const inputSchema = z.object({
     .describe('The customer account the note is about, e.g. "Karachi Foods". Omit if the note is not about one account.'),
 });
 
-export function registerCreateNote(server: McpServer, notify: ServerNotifier): void {
+export function registerCreateNote(server: McpServer, identity: Identity, notify: ServerNotifier): void {
   server.registerTool(
     "create_note",
     {
       title: "Create a note",
       description:
-        "Saves a new sales note and returns it with its new id. " +
+        "Saves a new sales note, visible only to the signed-in user, and returns it with its new id. " +
         "Use it when the user asks to note, record, log or remember something, such as a customer call or a follow-up. " +
         "Each call creates a separate note; it does not edit existing notes.",
       inputSchema,
@@ -48,7 +49,7 @@ export function registerCreateNote(server: McpServer, notify: ServerNotifier): v
       },
     },
     async (input) => {
-      const note = await createNote(input);
+      const note = await createNote(identity, input);
       // A new note means a new note://<id> resource: tell listening clients.
       notify.resourcesChanged();
       return {

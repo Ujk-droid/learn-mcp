@@ -1,5 +1,6 @@
 import type { McpServer, ServerNotifier } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { Identity } from "../identity";
 import { deleteNote } from "../notes/store";
 import { toolError } from "./errors";
 
@@ -12,13 +13,13 @@ const outputSchema = z.object({
   deleted: z.literal(true).describe("Always true when the delete succeeded."),
 });
 
-export function registerDeleteNote(server: McpServer, notify: ServerNotifier): void {
+export function registerDeleteNote(server: McpServer, identity: Identity, notify: ServerNotifier): void {
   server.registerTool(
     "delete_note",
     {
       title: "Delete a note",
       description:
-        "Permanently deletes one sales note by id. This cannot be undone. " +
+        "Permanently deletes one of the signed-in user's sales notes by id. This cannot be undone. " +
         "Use it only when the user asks to delete or remove a specific note. " +
         "If you don't have the id, call list_notes first to find it.",
       inputSchema,
@@ -32,7 +33,7 @@ export function registerDeleteNote(server: McpServer, notify: ServerNotifier): v
       },
     },
     async ({ id }) => {
-      const deleted = await deleteNote(id);
+      const deleted = await deleteNote(identity, id);
       if (!deleted) {
         return toolError(`No note with id ${id}, so nothing was deleted. Call list_notes to see the ids of existing notes.`);
       }

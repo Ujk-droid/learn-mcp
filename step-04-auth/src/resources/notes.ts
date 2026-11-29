@@ -1,5 +1,6 @@
 import { type McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { Identity } from "../identity";
 import { getNote, listNotes, type NoteSummary } from "../notes/store";
 
 /**
@@ -9,6 +10,9 @@ import { getNote, listNotes, type NoteSummary } from "../notes/store";
  *
  * The same notes stay reachable through the tools (list_notes, get_note), so a
  * client that doesn't show resources yet still works.
+ *
+ * Like the tools, every list, read and completion is scoped to the caller:
+ * a note://<id> URI only ever resolves to the signed-in user's own note.
  */
 
 // The SDK's list callback gets no cursor, so resources/list returns one page.
@@ -24,14 +28,14 @@ function describe(note: Pick<NoteSummary, "category" | "account" | "createdAt">)
   return [note.category, note.account, `created ${note.createdAt.slice(0, 10)}`].filter(Boolean).join(" · ");
 }
 
-export function registerNoteResources(server: McpServer): void {
+export function registerNoteResources(server: McpServer, identity: Identity): void {
   server.registerResource(
     "note",
     new ResourceTemplate("note://{id}", {
       // resources/list: every note becomes one concrete resource. One KV list
       // call, because title, category and account are in the key metadata.
       list: async () => {
-        const { notes } = await listNotes(RESOURCE_LIST_LIMIT);
+        const { notes } = await listNotes(identity, RESOURCE_LIST_LIMIT);
         return {
           resources: notes.map((note) => ({
             uri: noteUri(note.id),
@@ -47,7 +51,7 @@ export function registerNoteResources(server: McpServer): void {
       // Autocomplete for clients that let a user type note://... by hand.
       complete: {
         id: async (value) => {
-          const { notes } = await listNotes(RESOURCE_LIST_LIMIT);
+          const { notes } = await listNotes(identity, RESOURCE_LIST_LIMIT);
           return notes.map((n) => n.id).filter((id) => id.startsWith(value)).slice(0, 20);
         },
       },
@@ -62,7 +66,7 @@ export function registerNoteResources(server: McpServer): void {
     async (uri, { id }) => {
       // A template variable can be an array for some URI patterns; ours is one segment.
       const parsed = idSchema.safeParse(Array.isArray(id) ? id[0] : id);
-      const note = parsed.success ? await getNote(parsed.data) : undefined;
+      const note = parsed.success ? await getNote(identity, parsed.data) : undefined;
       if (!note) {
         // The SDK maps this to the 2026-07-28 "resource not found" error.
         throw new ResourceNotFoundError(uri.href, `No note at ${uri.href}. List resources or call list_notes to see existing notes.`);

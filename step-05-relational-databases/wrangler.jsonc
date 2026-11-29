@@ -1,0 +1,45 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while graded.
+  "name": "learn-mcp-step-05",
+  "main": "src/index.ts",
+  // No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
+  "compatibility_date": "2026-11-29",
+  // The live URL is <name>.<subdomain>.workers.dev, so keep workers.dev on,
+  // and say so explicitly rather than relying on the default.
+  "workers_dev": true,
+  // No preview URLs. Each upload would otherwise also get its own public
+  // <version>-learn-mcp-step-05.<subdomain>.workers.dev URL, running that
+  // version's code against the SAME production D1, KV and secret, and a valid
+  // token is accepted there too. An old version with a bug would stay
+  // reachable after you fixed it. We test locally and with the Inspector instead.
+  "preview_urls": false,
+  // No KV binding any more: the notes from steps 2 to 4 were replaced by
+  // sales data in Neon (DATABASE_URL below). Step 04 keeps its own namespace.
+  // Better Auth's database: users, sessions, companies, members, OAuth
+  // clients and tokens. Auth data only, never business data
+  // Step 05 has its OWN auth database, so nothing here can change step 04's
+  // live users or signing keys while step 04 is graded
+  // (created with `npx wrangler d1 create learn-mcp-step-05-auth`).
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-05-auth",
+      "database_id": "273913f8-effa-4ddb-a2ee-533b2629e6d3",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // The Worker's public origin. Better Auth builds the token issuer and its
+    // endpoint URLs from it, and the MCP resource is <this>/mcp.
+    // .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.
+    "BETTER_AUTH_URL": "https://learn-mcp-step-05.uzma-mcp.workers.dev"
+  },
+  // Secrets are declared by NAME only, so `wrangler types` knows about them and
+  // `wrangler dev` warns if one is missing. The values never go in this file:
+  // `npx wrangler secret put BETTER_AUTH_SECRET` for production, .dev.vars locally.
+  // DATABASE_URL is the Neon connection string: the step-05 branch in
+  // production (`npx wrangler secret put DATABASE_URL`), the step-05-dev
+  // branch in .dev.vars. It holds a password, so it is never a plain var.
+  "secrets": { "required": ["BETTER_AUTH_SECRET", "DATABASE_URL"] }
+}

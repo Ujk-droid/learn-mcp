@@ -1,0 +1,34 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import type { Identity } from "./identity";
+import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
+import { registerCompareDesigns } from "./tools/compare-designs";
+import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerListCompanyMembers } from "./tools/list-company-members";
+
+/**
+ * Builds a brand-new MCP server for ONE request, for ONE signed-in caller.
+ *
+ * createMcpHandler calls this factory on every request, so nothing here
+ * outlives the request that triggered it. The sales data lives in Neon (see
+ * db/client.ts), never in memory.
+ *
+ * `identity` is the verified caller (see identity.ts). Every handler that
+ * touches data gets the company from here, never from its own arguments.
+ *
+ * Step 05 replaced the KV notes tools, note resources and the summarize
+ * prompt with read-only sales tools. Prompts stay a step 03 topic; reusable
+ * procedures come back as skills in step 10.
+ */
+export function createServer(identity: Identity): McpServer {
+  const server = new McpServer({ name: "stockroom-sales-assistant", version: "0.5.0" });
+
+  // Sales tools: read-only, fixed SQL, scoped to the caller's company.
+  registerDescribeSchema(server, identity);
+  registerAnswerBusinessQuestion(server, identity);
+  registerCompareDesigns(server, identity);
+
+  // Company admin tool from step 04 (D1).
+  registerListCompanyMembers(server, identity);
+
+  return server;
+}

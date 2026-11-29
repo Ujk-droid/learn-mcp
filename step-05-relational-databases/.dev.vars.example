@@ -1,0 +1,16 @@
+# Local secrets for `wrangler dev` go in .dev.vars (never committed).
+# Copy this file to .dev.vars and replace the placeholder.
+
+# Signs and encrypts Better Auth's cookies and tokens. Generate your own
+# (at least 32 random bytes); never reuse the production value locally.
+BETTER_AUTH_SECRET=replace-with-a-long-random-secret
+
+# Local dev runs on this origin, so it overrides the deployed URL in wrangler.jsonc.
+BETTER_AUTH_URL=http://localhost:8787
+
+# Neon connection string for the step-05-dev branch (direct, pooling off).
+# Copy it from the Neon console's Connect dialog straight into .dev.vars.
+# `npm run db:migrate` and `npm test` use it too.
+# The step-05 (production) branch's string goes in .env.step-05 instead,
+# for `npm run db:migrate:step05`, and in the Worker via `wrangler secret put`.
+DATABASE_URL=postgresql://<role>:<password>@<host>/neondb?sslmode=require

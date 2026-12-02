@@ -23,8 +23,7 @@
     {
       "binding": "DB",
       "database_name": "learn-mcp-step-07-auth",
-      // PLACEHOLDER: replace with the id `wrangler d1 create` prints.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "59860b0c-b200-4839-89d6-1a8ac05f45f0",
       "migrations_dir": "migrations"
     }
   ],
@@ -42,8 +41,8 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      // PLACEHOLDER: replace with the id `wrangler hyperdrive create` prints.
-      "id": "00000000000000000000000000000000"
+      // learn-mcp-step-07 (shared tier)
+      "id": "1f96f7bdd85c4d2eb824516257b9b772"
     },
     {
       // Step 07: the ENTERPRISE tier. One company's own Neon database (its
@@ -53,8 +52,8 @@
       // tier = 'dedicated', database = 'HYPERDRIVE_ENTERPRISE'.
       // Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.
       "binding": "HYPERDRIVE_ENTERPRISE",
-      // PLACEHOLDER: replace with the id `wrangler hyperdrive create` prints.
-      "id": "11111111111111111111111111111111"
+      // learn-mcp-step-07-enterprise
+      "id": "50fc02a98cc5453f9330b99f37738e2a"
     }
   ],
   // Step 07: a cache of per-company settings. Every key starts with the
@@ -65,15 +64,21 @@
   "kv_namespaces": [
     {
       "binding": "TENANT_CACHE",
-      // PLACEHOLDER: replace with the id `wrangler kv namespace create` prints.
-      "id": "00000000000000000000000000000000"
+      "id": "85f075df98914602b3fa829fbaf27f5e"
     }
   ],
   "vars": {
     // The Worker's public origin. Better Auth builds the token issuer and its
     // endpoint URLs from it, and the MCP resource is <this>/mcp.
     // .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.
-    "BETTER_AUTH_URL": "https://learn-mcp-step-07.uzma-mcp.workers.dev"
+    "BETTER_AUTH_URL": "https://learn-mcp-step-07.uzma-mcp.workers.dev",
+    // How many times forTenant tries to CONNECT before saying the database is
+    // unavailable (src/db/client.ts), for the shared and dedicated databases
+    // alike. Only the connect is retried, never a query, and never on another
+    // database. 2 here: in production the Worker reaches Hyperdrive inside
+    // Cloudflare. The tests and `wrangler dev` use 5, because their connects
+    // cross the internet.
+    "DB_CONNECT_ATTEMPTS": "2"
   },
   // Secrets are declared by NAME only, so `wrangler types` knows about them and
   // `wrangler dev` warns if one is missing. The values never go in this file:

@@ -105,7 +105,11 @@ describe("query check", () => {
 // ---------------------------------------------------------------------------
 // 2 to 4. Against the step-07-dev branch
 
-describe.skipIf(!hasDb)("data matrix on step-07-dev", () => {
+// Every probe here is several round trips to Neon (about a quarter second
+// each from far away), and the planted-bug tests run hundreds of them, so
+// allow two minutes per test. A test that times out leaves its transaction
+// running, holding locks, and the next planted bug then hits "lock timeout".
+describe.skipIf(!hasDb)("data matrix on step-07-dev", { timeout: 120_000 }, () => {
   // Amna's company has the demo data; Bilal's has one tiny order.
   let amnaToken: string, bilalToken: string;
   let amnaOrg: string, bilalOrg: string;
@@ -155,7 +159,7 @@ describe.skipIf(!hasDb)("data matrix on step-07-dev", () => {
 
     it("one pooled connection, 50 rounds of A then B: no company is ever carried over", async () => {
       expect(await withConnectorDb((db) => checkPooledConnection(db, [amnaOrg, bilalOrg], 50))).toEqual([]);
-    });
+    }, 300_000); // about 500 round trips to Neon, one after another
   });
 
   describe("4. through the tools", () => {
@@ -201,7 +205,14 @@ describe.skipIf(!hasDb)("data matrix on step-07-dev", () => {
     it("50 pairs of concurrent calls each get their own company's answer", async () => {
       const refsOf = async (token: string) =>
         ((await callOk(token, "list_orders", { limit: 5 })).structuredContent as { orders: { order_ref: string }[] }).orders.map((o) => o.order_ref);
-      const pairs = await Promise.all(Array.from({ length: 50 }, () => Promise.all([refsOf(amnaToken), refsOf(bilalToken)])));
+      // 50 pairs in 5 waves of 10 (20 calls at once). Still concurrent, which is
+      // the point; 100 handshakes at once over a long internet link to Neon
+      // just lose some, which tests the network, not the isolation.
+      const pairs: [string[], string[]][] = [];
+      for (let wave = 0; wave < 5; wave++) {
+        pairs.push(...(await Promise.all(Array.from({ length: 10 }, () => Promise.all([refsOf(amnaToken), refsOf(bilalToken)])))));
+      }
+      expect(pairs).toHaveLength(50);
       for (const [amna, bilal] of pairs) {
         expect(amna.length).toBeGreaterThan(0);
         expect(amna.some((ref) => ref.startsWith("KB-"))).toBe(false);
@@ -212,7 +223,20 @@ describe.skipIf(!hasDb)("data matrix on step-07-dev", () => {
     it("the tool list matches what this step ships", async () => {
       const { tools } = await rpcOk<{ tools: { name: string }[] }>(bilalToken, "tools/list");
       expect(tools.map((t) => t.name).sort()).toEqual(
-        ["answer_business_question", "compare_designs", "create_order", "describe_schema", "get_sales_summary", "list_company_members", "list_orders"].sort(),
+        [
+          "answer_business_question",
+          "compare_designs",
+          "create_order",
+          "describe_schema",
+          "get_company_settings",
+          "get_sales_summary",
+          "invite_member",
+          "list_company_members",
+          "list_my_companies",
+          "list_orders",
+          "remove_member",
+          "update_company_settings",
+        ].sort(),
       );
     });
   });

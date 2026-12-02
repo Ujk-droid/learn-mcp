@@ -23,15 +23,35 @@
 -- (see PLAN.md). Roles are per branch on Neon, so this runs on step-06-dev
 -- and on step-06 separately; step-05's branches never get this role.
 
+-- Only attributes Neon's owner may set. Neon's owner is NOT a superuser,
+-- and Postgres refuses to let a non-superuser name SUPERUSER, REPLICATION or
+-- BYPASSRLS in CREATE ROLE or ALTER ROLE at all, even the NO... forms. We
+-- don't need to: a new role already defaults to NOSUPERUSER, NOCREATEDB,
+-- NOCREATEROLE, NOREPLICATION and NOBYPASSRLS. So we create it bare and
+-- then CHECK those attributes, instead of setting them.
 DO $$
+DECLARE
+  r pg_roles%ROWTYPE;
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'stockroom_app') THEN
-    CREATE ROLE stockroom_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    CREATE ROLE stockroom_app NOLOGIN;
+  END IF;
+
+  -- If the role already existed with more rights (made in the console, say),
+  -- the owner can't take SUPERUSER, REPLICATION or BYPASSRLS away, so stop
+  -- here and roll back rather than grant data to a role that can skip RLS.
+  -- `npm run check:roles` checks the same attributes (and memberships) later.
+  SELECT * INTO r FROM pg_roles WHERE rolname = 'stockroom_app';
+  IF r.rolsuper OR r.rolbypassrls OR r.rolreplication OR r.rolcreaterole OR r.rolcreatedb THEN
+    RAISE EXCEPTION 'role stockroom_app already exists with too many rights (superuser %, bypassrls %, replication %, createrole %, createdb %). Drop it in the Neon SQL Editor and run the migration again.',
+      r.rolsuper, r.rolbypassrls, r.rolreplication, r.rolcreaterole, r.rolcreatedb;
+  END IF;
+  -- A console-made role is also put in neon_superuser, which can skip RLS.
+  IF EXISTS (SELECT FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid
+              WHERE m.member = r.oid AND (g.rolname = 'neon_superuser' OR g.rolsuper OR g.rolbypassrls)) THEN
+    RAISE EXCEPTION 'role stockroom_app already exists and is a member of a role that can skip row-level security. Drop it in the Neon SQL Editor and run the migration again.';
   END IF;
 END $$;
-
--- Say it again explicitly, in case the role already existed with more rights.
-ALTER ROLE stockroom_app NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 
 -- Connect to this database. (Its name differs per project, so build the statement.)
 DO $$

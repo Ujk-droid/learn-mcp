@@ -25,6 +25,7 @@ afterAll(async () => {
 type Order = { order_ref: string; order_date: string; customer: string; total: number };
 type Page = { orders: Order[]; nextCursor: string | null };
 const page = async (args: Record<string, unknown>) => (await callOk(token, "list_orders", args)).structuredContent as Page;
+const textOf = (result: { content: { text?: string }[] }) => result.content.map((c) => c.text ?? "").join("\n");
 
 describe("tool definitions", () => {
   it("annotates the reads as read-only and create_order as an additive write", async () => {
@@ -122,6 +123,32 @@ describe.skipIf(!hasDb)("list_orders", () => {
     const result = await page({ limit: 50 });
     expect(result.orders).toHaveLength(50);
     expect(result.nextCursor).toBeTypeOf("string");
+  });
+
+  // A client may show the model only the text content, so the text must
+  // carry the exact cursor, the same one as in structuredContent.
+  it("puts the exact nextCursor in the text, and none on the last page", async () => {
+    const first = await callOk(token, "list_orders", { limit: 25 });
+    const { nextCursor } = first.structuredContent as Page;
+    expect(nextCursor).toBeTypeOf("string");
+    expect(textOf(first)).toContain(`nextCursor: ${nextCursor}`);
+
+    const last = await callOk(token, "list_orders", { limit: 50, from: "2026-11-01" });
+    expect((last.structuredContent as Page).nextCursor).toBeNull();
+    expect(textOf(last)).not.toContain("nextCursor");
+  });
+
+  it("pages through every order using only the cursor read from the text", async () => {
+    const refs: string[] = [];
+    let cursor: string | undefined;
+    for (let pages = 0; pages < 20; pages++) {
+      const result = await callOk(token, "list_orders", { limit: 25, ...(cursor ? { cursor } : {}) });
+      refs.push(...(result.structuredContent as Page).orders.map((o) => o.order_ref));
+      cursor = /nextCursor: (\S+)/.exec(textOf(result))?.[1];
+      if (!cursor) break;
+    }
+    expect(refs).toHaveLength(DEMO.orders);
+    expect(new Set(refs).size).toBe(DEMO.orders);
   });
 });
 

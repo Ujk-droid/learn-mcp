@@ -171,7 +171,14 @@ export function registerListOrders(server: McpServer, tenant: TenantContext): vo
             : "No orders match these filters in your company."
           : `${orders.length} order(s), newest first:\n` +
             orders.map((o) => `${o.order_ref} | ${o.order_date} | ${o.customer} (${o.city}) | ${o.units} units | ${o.total}`).join("\n") +
-            (nextCursor ? "\nMore orders match: call again with nextCursor for the next page." : "");
+            // The cursor itself goes in the text too: a client that shows the
+            // model only the text (not structuredContent) must still be able to
+            // page. It's a position, not a key: it only works inside the
+            // caller's own company (see the cursor note at the top).
+            (nextCursor
+              ? `\nMore orders match. nextCursor: ${nextCursor}\n` +
+                "For the next page, call list_orders again with cursor set to that value and the same filters."
+              : "");
       return { content: [{ type: "text", text }], structuredContent: { orders, nextCursor } };
     },
   );

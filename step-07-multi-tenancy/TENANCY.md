@@ -1,6 +1,6 @@
 # Tenancy decision record: Stockroom sales assistant (step 07)
 
-> **Status:** draft by Claude for review. The decision and design are written. The test results in section 6 are filled in after the Neon tests have run against `step-07-dev` and the dedicated database.
+> **Status:** draft by Claude for review. The decision and design are written, and section 6 holds the test results from `step-07-dev` and the dedicated database's `dev` branch, plus a production check.
 
 ## 1. The ask
 
@@ -76,10 +76,13 @@ Stockroom is signing many small distributors on a shared plan, plus one large re
 | A removed member's next call, with a valid token | 403 | ✅ passes locally |
 | Background work after removal or demotion (`recheckEnvelope`) | stops, or sees the new role | ✅ passes locally |
 | A tenant row naming an unknown database | 503, never shared | ✅ passes locally |
-| A dedicated company's queries with its database unreachable | "unavailable", never shared data | ✅ passes locally |
-| Forged `list_orders` cursor holding B's order id | only A's orders | ⏳ needs step-07-dev |
-| `create_order` for B's customer email | refused | ⏳ needs step-07-dev |
-| Data matrix: every table with the `WHERE` clause removed (RLS alone) | nothing of B's | ⏳ needs step-07-dev |
-| Data matrix: writes into B, `TRUNCATE`, pooled connection | refused / clean | ⏳ needs step-07-dev |
-| Settings: B never sees A's changes | B keeps its own | ⏳ needs step-07-dev |
-| Dedicated company reads its own database; the shared DB holds none of its rows | yes | ⏳ needs the dedicated database |
+| A dedicated company's queries with its database unreachable | "unavailable", never shared data | ✅ passes locally (skipped in the full run below by design: it only runs when no dedicated database is set up) |
+| Forged `list_orders` cursor holding B's order id | only A's orders | ✅ passes on step-07-dev |
+| Real `nextCursor` copied from B's `list_orders` text | only A's orders | ✅ passes on step-07-dev |
+| `create_order` for B's customer email | refused | ✅ passes on step-07-dev |
+| Data matrix: every table with the `WHERE` clause removed (RLS alone) | nothing of B's | ✅ passes on step-07-dev |
+| Data matrix: writes into B, `TRUNCATE`, pooled connection | refused / clean | ✅ passes on step-07-dev |
+| Settings: B never sees A's changes | B keeps its own | ✅ passes on step-07-dev |
+| Dedicated company reads its own database; the shared DB holds none of its rows | yes | ✅ passes on the dedicated `dev` branch; production check: the shared database holds 118 orders for the shared company and 0 for the dedicated company |
+
+**Full suite** on `step-07-dev` and the dedicated database's `dev` branch: **186 passed, 1 skipped** (11 test files), run with `NODE_OPTIONS=--network-family-autoselection-attempt-timeout=2000 npx vitest run --fileParallelism=false --maxWorkers=2`. The one skip is the expected one in the table above. After the `nextCursor` fix, `tests/orders.test.ts` and `tests/tenancy/cross-tenant.test.ts` were run again: 42 passed, 1 skipped (the same one).

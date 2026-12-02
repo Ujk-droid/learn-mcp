@@ -159,7 +159,9 @@ export function checkMigrations(files: Record<string, string>): Problem[] {
       }
 
       if (/\bSECURITY\s+DEFINER\b/i.test(statement)) add("security-definer", `runs with its owner's rights and skips RLS: ${shown}`);
-      if (/(?<!NO)BYPASSRLS\b/i.test(statement)) add("bypassrls", shown);
+      // Only BYPASSRLS given as a role attribute (also inside a DO block), not
+      // NOBYPASSRLS or a read of pg_roles.rolbypassrls in a safety check.
+      if (/\b(?:CREATE|ALTER)\s+(?:ROLE|USER)\b[^;]*\bBYPASSRLS\b/i.test(statement)) add("bypassrls", shown);
       if (/^GRANT\b[\s\S]*\bTRUNCATE\b/i.test(statement)) add("truncate", `RLS doesn't apply to TRUNCATE; never grant it: ${shown}`);
       if (/^GRANT\s+ALL\b/i.test(statement)) add("grant-all", `GRANT ALL includes TRUNCATE; grant only what's needed: ${shown}`);
       if (/^CREATE\s+(?:OR\s+REPLACE\s+)?MATERIALIZED\s+VIEW\b/i.test(statement)) {

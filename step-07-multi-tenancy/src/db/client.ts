@@ -127,30 +127,86 @@ export async function forTenant<T>(
  * with the sslmode written there (sslmode=require for Neon).
  */
 async function withConnection<T>(binding: DatabaseBinding, fn: (db: Client) => Promise<T>): Promise<T> {
-  // The connection string holds a password: never logged or returned.
-  const db = new Client({ connectionString: env[binding].connectionString });
-  // pg reports a broken socket as an 'error' event, and an event with no
-  // listener becomes an unhandled error. On Workers the socket's read loop
-  // also fails once WE close it, which is expected, so ignore it after end().
-  let ended = false;
-  db.on("error", (error) => {
-    if (!ended) console.error("Database connection error", { code: (error as { code?: string }).code });
-  });
-  try {
-    await db.connect();
-  } catch (error) {
-    // A connection error can name the database host. Keep only the code in
-    // the Worker's log, and give callers a message that names nothing.
-    console.error("Database connection failed", { code: (error as { code?: string }).code });
-    throw new DatabaseUnavailableError();
-  }
+  const { db, close } = await connectWithRetry(binding);
   try {
     return await fn(db);
   } finally {
-    ended = true;
-    await db.end().catch(() => {});
+    await close();
   }
 }
+
+/** How long one attempt to connect may take before we give up on it. */
+const CONNECT_TIMEOUT_MS = 10_000;
+
+/**
+ * How many times to try the CONNECT: DB_CONNECT_ATTEMPTS in wrangler.jsonc,
+ * 2 in production (the first try and one retry). The tests and `wrangler dev`
+ * set more (see vitest.config.ts and .dev.vars.example), because from your
+ * machine every connect crosses the internet to Neon. Kept between 1 and 5,
+ * so a typo can't make a caller wait for minutes.
+ */
+function connectAttempts(): number {
+  const n = Number(env.DB_CONNECT_ATTEMPTS);
+  return Number.isInteger(n) ? Math.min(Math.max(n, 1), 5) : 2;
+}
+
+/**
+ * Connects to ONE binding, and if the CONNECT fails, tries again: in
+ * production once more.
+ *
+ * Every attempt uses the binding the router chose (databaseFor). A retry
+ * never picks another database: a dedicated company whose database can't be
+ * reached gets "unavailable", never the shared database.
+ *
+ * Why a retry is safe here: a failed connect means the database never
+ * received a single SQL statement from that attempt, so trying again can't
+ * run anything twice. We never retry after connect succeeds: a query that
+ * failed may already have changed data (an order may exist), so a query
+ * error goes straight back to the caller.
+ *
+ * The pause doubles each time (0.5 s, 1 s, 2 s, 4 s): a network blip
+ * usually lasts a moment, so waiting a little longer each time gives it a
+ * chance to pass instead of failing again straight away.
+ *
+ * Why the timeout: without one, pg waits forever for a handshake that was
+ * lost on the network. With it, a stuck attempt fails after 10 seconds.
+ *
+ * In production the Worker connects to Hyperdrive inside Cloudflare, so a
+ * failed connect is rare and the retry costs nothing when all is well. At
+ * worst a caller waits about 20 seconds before getting "unavailable".
+ */
+async function connectWithRetry(binding: DatabaseBinding): Promise<{ db: Client; close: () => Promise<void> }> {
+  const attempts = connectAttempts();
+  for (let attempt = 1; ; attempt++) {
+    // The connection string holds a password: never logged or returned.
+    const db = new Client({ connectionString: env[binding].connectionString, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+    // pg reports a broken socket as an 'error' event, and an event with no
+    // listener becomes an unhandled error. On Workers the socket's read loop
+    // also fails once WE close it, which is expected, so ignore it after that.
+    let closed = false;
+    const close = async () => {
+      closed = true;
+      await db.end().catch(() => {});
+    };
+    db.on("error", (error) => {
+      if (!closed) console.error("Database connection error", { binding, code: codeOf(error) });
+    });
+    try {
+      await db.connect();
+      return { db, close };
+    } catch (error) {
+      await close();
+      // A connection error can name the database host. Keep only the code,
+      // the binding name and the attempt in the Worker's log; callers get a
+      // message that names nothing.
+      console.error("Database connection failed", { binding, code: codeOf(error), attempt, of: attempts });
+      if (attempt >= attempts) throw new DatabaseUnavailableError();
+      await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)));
+    }
+  }
+}
+
+const codeOf = (error: unknown) => (error as { code?: string }).code;
 
 /** The database couldn't be reached. Tools turn this into a recoverable tool error. */
 export class DatabaseUnavailableError extends Error {

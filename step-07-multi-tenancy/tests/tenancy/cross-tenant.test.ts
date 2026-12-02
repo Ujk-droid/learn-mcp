@@ -118,6 +118,17 @@ describe.skipIf(!hasDb)("guessed ids (shared tier)", () => {
     for (const order of page.orders) expect(order.customer).toBe(TINY.customer);
   });
 
+  it("a real nextCursor from another company's text shows only the caller's own orders", async () => {
+    // Amna pages; her cursor appears in the tool's text, where anyone could copy it.
+    const amnaPage = await callOk(amnaToken, "list_orders", { limit: 5 });
+    const amnaCursor = /nextCursor: (\S+)/.exec(amnaPage.content.map((c) => c.text ?? "").join("\n"))?.[1];
+    expect(amnaCursor).toBeTypeOf("string");
+    // Bilal uses it: it's only a position, applied inside HIS company.
+    const page = (await callOk(bilalToken, "list_orders", { cursor: amnaCursor, limit: 50 })).structuredContent as { orders: { customer: string }[] };
+    expect(page.orders.length).toBeLessThanOrEqual(TINY.orders);
+    for (const order of page.orders) expect(order.customer).toBe(TINY.customer);
+  });
+
   it("create_order can't reach another company's customer by email", async () => {
     const message = await callRefused(bilalToken, "create_order", {
       customer_email: "orders@harborlane.example.com", // one of Amna's customers

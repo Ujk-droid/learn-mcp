@@ -1,0 +1,27 @@
+# Local secrets for `wrangler dev` go in .dev.vars (never committed).
+# Copy this file to .dev.vars and replace the placeholder.
+
+# Signs and encrypts Better Auth's cookies and tokens. Generate your own
+# (at least 32 random bytes); never reuse the production value locally.
+BETTER_AUTH_SECRET=replace-with-a-long-random-secret
+
+# Local dev runs on this origin, so it overrides the deployed URL in wrangler.jsonc.
+BETTER_AUTH_URL=http://localhost:8787
+
+# No database string here. Step 07 keeps these files, all git-ignored (.env*):
+#
+#   .env              the CONNECTOR role (stockroom_app), for `wrangler dev` and
+#                     `npm test` (Wrangler's local stand-ins for the Hyperdrive bindings):
+#                     CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:<password>@<step-07-dev host>/neondb?sslmode=require
+#                     CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE=postgresql://stockroom_app:<password>@<enterprise dev host>/<db>?sslmode=require
+#   .env.step-07-dev  the OWNER role on step-07-dev, for migrations, seeds and test setup:
+#                     DATABASE_URL=postgresql://neondb_owner:<password>@<step-07-dev host>/neondb?sslmode=require
+#   .env.step-07      the OWNER role on step-07 (production), for `npm run db:migrate:prod`:
+#                     DATABASE_URL=postgresql://neondb_owner:<password>@<step-07 host>/neondb?sslmode=require
+#   .env.tenant-enterprise-dev   the OWNER role on the dedicated database's dev copy
+#   .env.tenant-enterprise       the OWNER role on the dedicated database (production)
+#                     (each holds one DATABASE_URL=...; `npm run db:migrate:all` walks them all)
+#
+# Use Neon's DIRECT connection strings (connection pooling off): Hyperdrive
+# does the pooling. The connector's production strings go only into
+# `wrangler hyperdrive create`, never into a file.

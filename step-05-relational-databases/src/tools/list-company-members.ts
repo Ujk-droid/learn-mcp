@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ROLES } from "../auth/options";
 import type { Identity } from "../identity";
 import { toolError } from "./errors";
+import { plainSchema } from "./plain-schema";
 
 // A company page is small; 100 keeps the reply well inside a model's context.
 const MEMBERS_LIMIT = 100;
@@ -31,8 +32,8 @@ export function registerListCompanyMembers(server: McpServer, identity: Identity
         "Use it when an admin asks who is in their company or who has which role.",
       // No inputs at all: the company comes from the verified sign-in, so
       // there's no company id for the model to pass (or get wrong).
-      inputSchema: z.object({}),
-      outputSchema,
+      inputSchema: plainSchema(z.strictObject({})),
+      outputSchema: plainSchema(outputSchema),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

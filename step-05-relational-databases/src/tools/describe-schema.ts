@@ -3,6 +3,7 @@ import { z } from "zod";
 import { queryForOrg, withDb } from "../db/client";
 import type { Identity } from "../identity";
 import { databaseToolError } from "./errors";
+import { plainSchema } from "./plain-schema";
 
 // The five normalized tables (migration 0004), in parent-to-child order, with
 // what each one is for. The staging tables are a raw import, not the design.
@@ -49,8 +50,8 @@ export function registerDescribeSchema(server: McpServer, identity: Identity): v
         "their columns and types, primary keys, foreign keys, UNIQUE and CHECK rules, and how many rows the user's company has in each. " +
         "Use it when the user asks how the data is organized, what a table or column means, how tables relate, or why the design is normalized. " +
         "It returns no sales figures; for those, use answer_business_question.",
-      inputSchema: z.strictObject({}),
-      outputSchema,
+      inputSchema: plainSchema(z.strictObject({})),
+      outputSchema: plainSchema(outputSchema),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {

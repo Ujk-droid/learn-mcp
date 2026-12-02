@@ -1,0 +1,80 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { parseEnv } from "node:util";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+
+/**
+ * The tests use the step-06-dev branch, through TWO roles, never production:
+ *
+ * - The CONNECTOR (stockroom_app), exactly as the Worker connects: the
+ *   HYPERDRIVE binding points at the string in .env
+ *   (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE, the same
+ *   variable `wrangler dev` reads).
+ * - The OWNER (neondb_owner), for test setup only: seeding companies,
+ *   cleaning up, and the data matrix's planted bugs (made inside a
+ *   transaction that is always rolled back). DATABASE_URL from .env.step-06-dev.
+ *
+ * Both are passed into the test runtime and never printed. Without them, the
+ * Neon tests skip and say why; the static checks still run.
+ */
+const fromFile = (file: string, key: string): string | undefined =>
+  existsSync(file) ? parseEnv(readFileSync(file, "utf8"))[key] : undefined;
+
+const HYPERDRIVE_VAR = "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE";
+const CONNECTOR_URL = process.env[HYPERDRIVE_VAR] ?? fromFile(".env", HYPERDRIVE_VAR) ?? "";
+const OWNER_URL = process.env.OWNER_DATABASE_URL ?? fromFile(".env.step-06-dev", "DATABASE_URL") ?? "";
+
+// With no connector string, the binding still needs SOME address. Nothing
+// listens on port 9 (discard), so a test that forgot to skip fails fast.
+const UNREACHABLE = "postgresql://nobody:nothing@127.0.0.1:9/none";
+
+// The plugin reads the binding's local string from this variable, as
+// `wrangler dev` does, so set it here (inside this test process only).
+process.env[HYPERDRIVE_VAR] = CONNECTOR_URL || UNREACHABLE;
+
+/** The files the static checks read (src/**\/*.ts and db/migrations/*.sql), as path -> text. */
+function readTree(dir: string, extension: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const entry of readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(extension)) continue;
+    const path = join(entry.parentPath, entry.name);
+    files[relative(".", path).replaceAll("\\", "/")] = readFileSync(path, "utf8");
+  }
+  return files;
+}
+
+// Runs the tests inside the real Workers runtime (workerd via Miniflare),
+// using the same wrangler.jsonc as `wrangler dev` and `wrangler deploy`.
+export default defineConfig({
+  plugins: [
+    cloudflareTest(async () => ({
+      wrangler: { configPath: "./wrangler.jsonc" },
+      miniflare: {
+        bindings: {
+          // Test-only values, so tests never depend on a developer's .dev.vars.
+          // This "secret" protects nothing: it only exists inside the test run.
+          BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
+          BETTER_AUTH_URL: "http://localhost:8787",
+          // Handed to test/apply-migrations.ts, which creates the auth tables
+          // in the test's local D1 before any test runs.
+          TEST_MIGRATIONS: await readD1Migrations("./migrations"),
+          // Whether the HYPERDRIVE binding above points at a real database.
+          TEST_HAS_CONNECTOR: CONNECTOR_URL.length > 0,
+          // The owner's string for test setup (see the top of this file).
+          OWNER_DATABASE_URL: OWNER_URL,
+          // The source and SQL the static checks read (workerd can't read files).
+          TEST_SOURCES: readTree("src", ".ts"),
+          TEST_SQL_MIGRATIONS: readTree("db/migrations", ".sql"),
+        },
+      },
+    })),
+  ],
+  test: {
+    setupFiles: ["./test/apply-migrations.ts"],
+    // Database tests make real round trips to Neon over the internet (from
+    // your machine, not from Cloudflare next to the database), so allow more
+    // than Vitest's default 5 seconds per test.
+    testTimeout: 30_000,
+  },
+});

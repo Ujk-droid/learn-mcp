@@ -37,6 +37,29 @@ describe("tool definitions", () => {
     }
     expect(names.some((n) => n.includes("note"))).toBe(false);
   });
+
+  // Draft-07-only validators (the MCP Inspector's) can't compile a schema
+  // that names the 2020-12 meta-schema, and then draw no input form.
+  it("advertises plain JSON Schema: no $schema line, the menu as a string enum, unknown keys closed", async () => {
+    type Listed = { name: string; inputSchema: Record<string, unknown>; outputSchema?: Record<string, unknown> };
+    const { tools } = await rpcOk<{ tools: Listed[] }>(token, "tools/list");
+    for (const tool of tools) {
+      expect(JSON.stringify(tool.inputSchema), tool.name).not.toContain("$schema");
+      expect(JSON.stringify(tool.outputSchema ?? {}), tool.name).not.toContain("$schema");
+      expect(tool.inputSchema.type, tool.name).toBe("object");
+    }
+    const input = (name: string) => tools.find((t) => t.name === name)!.inputSchema;
+    expect(input("answer_business_question")).toMatchObject({
+      properties: { question: { type: "string", enum: [...QUESTION_NAMES] } },
+      required: ["question"],
+      additionalProperties: false,
+    });
+    expect(input("compare_designs")).toMatchObject({
+      properties: { comparison: { type: "string" } },
+      required: ["comparison"],
+      additionalProperties: false,
+    });
+  });
 });
 
 describe("inputs are a fixed menu, never SQL", () => {

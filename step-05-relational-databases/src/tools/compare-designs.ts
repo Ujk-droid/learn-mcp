@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withOrgDb } from "../db/client";
 import type { Identity } from "../identity";
 import { databaseToolError } from "./errors";
+import { plainSchema } from "./plain-schema";
 
 /**
  * The same question asked of two designs:
@@ -126,12 +127,14 @@ export function registerCompareDesigns(server: McpServer, identity: Identity): v
         "(e.g. two cities for one customer), products filed under two categories, and cells that list several products. " +
         "Use it when the user asks why the old spreadsheet gave wrong or inconsistent answers, or why normalization matters. " +
         "For ordinary sales questions, use answer_business_question instead.",
-      inputSchema: z.strictObject({
-        comparison: z
-          .enum(COMPARISON_NAMES)
-          .describe("Which question to compare:\n" + COMPARISON_NAMES.map((n) => `- ${n}: ${COMPARISONS[n].summary}`).join("\n")),
-      }),
-      outputSchema,
+      inputSchema: plainSchema(
+        z.strictObject({
+          comparison: z
+            .enum(COMPARISON_NAMES)
+            .describe("Which question to compare:\n" + COMPARISON_NAMES.map((n) => `- ${n}: ${COMPARISONS[n].summary}`).join("\n")),
+        }),
+      ),
+      outputSchema: plainSchema(outputSchema),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ comparison }) => {

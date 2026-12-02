@@ -4,6 +4,7 @@ import { queryForOrg } from "../db/client";
 import type { Identity } from "../identity";
 import { QUESTION_NAMES, QUESTIONS } from "../sales/questions";
 import { databaseToolError } from "./errors";
+import { plainSchema } from "./plain-schema";
 import { formatRows, rowSchema, type Row } from "./format";
 
 const DEFAULT_LIMIT = 10;
@@ -51,8 +52,8 @@ export function registerAnswerBusinessQuestion(server: McpServer, identity: Iden
         "slow-moving products, largest orders and sales by weekday. Optionally for one calendar year. " +
         "Use it whenever the user asks about sales figures, customers, products or trends. " +
         "Pick the closest question; if none fits, say which of the ten questions you can answer instead of guessing a number.",
-      inputSchema,
-      outputSchema,
+      inputSchema: plainSchema(inputSchema),
+      outputSchema: plainSchema(outputSchema),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ question, year, limit }) => {

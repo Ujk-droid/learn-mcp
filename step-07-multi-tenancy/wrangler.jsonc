@@ -1,0 +1,85 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while graded.
+  "name": "learn-mcp-step-07",
+  "main": "src/index.ts",
+  // No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
+  "compatibility_date": "2026-11-30",
+  // The live URL is <name>.<subdomain>.workers.dev, so keep workers.dev on,
+  // and say so explicitly rather than relying on the default.
+  "workers_dev": true,
+  // No preview URLs. Each upload would otherwise also get its own public
+  // <version>-learn-mcp-step-07.<subdomain>.workers.dev URL, running that
+  // version's code against the SAME production D1, Hyperdrive and secret, and
+  // a valid token is accepted there too. An old version with a bug would stay
+  // reachable after you fixed it. We test locally and with the Inspector instead.
+  "preview_urls": false,
+  // Better Auth's database: users, sessions, companies, members, OAuth
+  // clients and tokens. Auth data only, never business data.
+  // Step 06 has its OWN auth database, so nothing here can change step 05's
+  // live users or signing keys while step 05 is graded
+  // (created with `npx wrangler d1 create learn-mcp-step-07-auth`).
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-07-auth",
+      // PLACEHOLDER: replace with the id `wrangler d1 create` prints.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Hyperdrive: Cloudflare's connection pool in front of Neon. The Worker
+  // reads env.HYPERDRIVE.connectionString and connects as the CONNECTOR role
+  // (stockroom_app: no BYPASSRLS, can't change the schema) to the step-07
+  // branch. Query caching is OFF for this config (created with
+  // --caching-disabled): a cache keys on SQL text and parameters, not on the
+  // company set by set_config, so it could hand one company another's rows.
+  //
+  // Locally, `wrangler dev` and `npm test` don't use this id. They connect to
+  // the step-07-dev branch through the string in .env:
+  //   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:...
+  // (Wrangler loads .env into its own environment; the string is never in this file.)
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // PLACEHOLDER: replace with the id `wrangler hyperdrive create` prints.
+      "id": "00000000000000000000000000000000"
+    },
+    {
+      // Step 07: the ENTERPRISE tier. One company's own Neon database (its
+      // own Neon project, or at least its own database), through its own
+      // Hyperdrive config, also with caching disabled and the connector role.
+      // forTenant routes a company here when D1's `tenant` row says
+      // tier = 'dedicated', database = 'HYPERDRIVE_ENTERPRISE'.
+      // Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.
+      "binding": "HYPERDRIVE_ENTERPRISE",
+      // PLACEHOLDER: replace with the id `wrangler hyperdrive create` prints.
+      "id": "11111111111111111111111111111111"
+    }
+  ],
+  // Step 07: a cache of per-company settings. Every key starts with the
+  // company (org:<orgId>:settings, built by tenantKey), so two companies can
+  // never share an entry. Neon stays the source of truth; KV may be up to a
+  // minute stale in other locations, which is fine for settings.
+  // (created with `npx wrangler kv namespace create TENANT_CACHE`)
+  "kv_namespaces": [
+    {
+      "binding": "TENANT_CACHE",
+      // PLACEHOLDER: replace with the id `wrangler kv namespace create` prints.
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+  "vars": {
+    // The Worker's public origin. Better Auth builds the token issuer and its
+    // endpoint URLs from it, and the MCP resource is <this>/mcp.
+    // .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.
+    "BETTER_AUTH_URL": "https://learn-mcp-step-07.uzma-mcp.workers.dev"
+  },
+  // Secrets are declared by NAME only, so `wrangler types` knows about them and
+  // `wrangler dev` warns if one is missing. The values never go in this file:
+  // `npx wrangler secret put BETTER_AUTH_SECRET` for production, .dev.vars locally.
+  // There is no DATABASE_URL secret any more: the Worker reaches Neon only
+  // through the HYPERDRIVE binding, and the owner role's string never leaves
+  // your machine (.env.step-07-dev and .env.step-07, for migrations and seeds).
+  "secrets": { "required": ["BETTER_AUTH_SECRET"] }
+}

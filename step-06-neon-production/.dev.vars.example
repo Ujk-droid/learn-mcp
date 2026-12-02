@@ -8,6 +8,10 @@ BETTER_AUTH_SECRET=replace-with-a-long-random-secret
 # Local dev runs on this origin, so it overrides the deployed URL in wrangler.jsonc.
 BETTER_AUTH_URL=http://localhost:8787
 
+# wrangler dev connects to Neon across the internet, where a connect sometimes
+# fails. Try it up to 5 times locally (production tries 2; see wrangler.jsonc).
+DB_CONNECT_ATTEMPTS=5
+
 # No database string here any more. Step 06 keeps three files, all git-ignored:
 #
 #   .env              the CONNECTOR role (stockroom_app) on step-06-dev, for

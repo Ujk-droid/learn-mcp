@@ -56,6 +56,10 @@ export default defineConfig({
           // This "secret" protects nothing: it only exists inside the test run.
           BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
           BETTER_AUTH_URL: "http://localhost:8787",
+          // Your machine connects to Neon across the internet, and a connect
+          // sometimes fails. Try it up to 5 times (production tries 2; see
+          // wrangler.jsonc). Only the connect is retried, never a query.
+          DB_CONNECT_ATTEMPTS: "5",
           // Handed to test/apply-migrations.ts, which creates the auth tables
           // in the test's local D1 before any test runs.
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),

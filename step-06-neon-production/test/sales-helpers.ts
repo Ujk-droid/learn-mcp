@@ -22,11 +22,37 @@ if (!hasDb) {
   );
 }
 
+/**
+ * Connects with a 10 second limit, trying up to 5 times with growing
+ * pauses, like forTenant does in tests (src/db/client.ts). From your machine
+ * every connection crosses the internet to Neon, and a connect sometimes
+ * fails. Only the connect is retried: no SQL has run yet, so nothing can
+ * happen twice.
+ * Logs the error's name and message (never the connection string).
+ */
+async function connectWithOneRetry(connectionString: () => string): Promise<Client> {
+  for (let attempt = 1; ; attempt++) {
+    const db = new Client({ connectionString: connectionString(), connectionTimeoutMillis: 10_000 });
+    db.on("error", () => {}); // the socket's read loop fails after end(); expected
+    try {
+      await db.connect();
+      return db;
+    } catch (error) {
+      await db.end().catch(() => {});
+      const { name, message } = error as Error;
+      console.warn(`test connect failed (attempt ${attempt}): ${name}: ${redact(String(message))}`);
+      if (attempt >= 5) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)));
+    }
+  }
+}
+
+/** pg's messages don't carry the connection string, but make sure: no URLs, no Neon host names. */
+const redact = (text: string) => text.replace(/postgres(ql)?:\/\/\S+/gi, "<url>").replace(/[\w.-]+\.neon\.tech/gi, "<neon host>");
+
 /** One owner connection for test setup. Never used by the Worker. */
 export async function withOwnerDb<T>(fn: (db: Client) => Promise<T>): Promise<T> {
-  const db = new Client({ connectionString: withVerifiedTls(testEnv.OWNER_DATABASE_URL) });
-  db.on("error", () => {}); // the socket's read loop fails after end(); expected
-  await db.connect();
+  const db = await connectWithOneRetry(() => withVerifiedTls(testEnv.OWNER_DATABASE_URL));
   try {
     return await fn(db);
   } finally {
@@ -36,9 +62,7 @@ export async function withOwnerDb<T>(fn: (db: Client) => Promise<T>): Promise<T>
 
 /** One CONNECTOR connection (the HYPERDRIVE binding), for probes that must act exactly like the Worker. */
 export async function withConnectorDb<T>(fn: (db: Client) => Promise<T>): Promise<T> {
-  const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-  db.on("error", () => {});
-  await db.connect();
+  const db = await connectWithOneRetry(() => env.HYPERDRIVE.connectionString);
   try {
     return await fn(db);
   } finally {

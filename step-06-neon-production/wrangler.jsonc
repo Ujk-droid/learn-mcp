@@ -24,7 +24,7 @@
       "binding": "DB",
       "database_name": "learn-mcp-step-06-auth",
       // PLACEHOLDER: replace with the id `wrangler d1 create` prints.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "3f7656b5-0f6a-44aa-833d-ff7439aa94a1",
       "migrations_dir": "migrations"
     }
   ],
@@ -43,14 +43,19 @@
     {
       "binding": "HYPERDRIVE",
       // PLACEHOLDER: replace with the id `wrangler hyperdrive create` prints.
-      "id": "00000000000000000000000000000000"
+      "id": "7c4ee2d072cc43f287b939e774448594"
     }
   ],
   "vars": {
     // The Worker's public origin. Better Auth builds the token issuer and its
     // endpoint URLs from it, and the MCP resource is <this>/mcp.
     // .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.
-    "BETTER_AUTH_URL": "https://learn-mcp-step-06.uzma-mcp.workers.dev"
+    "BETTER_AUTH_URL": "https://learn-mcp-step-06.uzma-mcp.workers.dev",
+    // How many times forTenant tries to CONNECT before saying the database is
+    // unavailable (src/db/client.ts). Only the connect is retried, never a query.
+    // 2 here: in production the Worker reaches Hyperdrive inside Cloudflare.
+    // The tests and `wrangler dev` use 5, because their connects cross the internet.
+    "DB_CONNECT_ATTEMPTS": "2"
   },
   // Secrets are declared by NAME only, so `wrangler types` knows about them and
   // `wrangler dev` warns if one is missing. The values never go in this file:

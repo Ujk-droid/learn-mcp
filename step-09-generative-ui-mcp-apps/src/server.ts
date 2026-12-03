@@ -1,0 +1,58 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import type { TenantContext } from "./tenant/context";
+import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
+import { registerCompanyTools } from "./tools/company";
+import { registerCompareDesigns } from "./tools/compare-designs";
+import { registerCreateOrder } from "./tools/create-order";
+import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerGetSalesSummary } from "./tools/get-sales-summary";
+import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerListOrders } from "./tools/list-orders";
+import { registerOrderForm } from "./tools/order-form";
+import { registerSearchTools } from "./tools/search";
+import { registerWidgetResources } from "./widgets/resources";
+
+/**
+ * Builds a brand-new MCP server for ONE request, for ONE signed-in caller.
+ *
+ * createMcpHandler calls this factory on every request, so nothing here
+ * outlives the request that triggered it. The sales data lives in Neon (see
+ * db/client.ts), never in memory.
+ *
+ * `tenant` is the verified caller (see tenant.ts). Every handler that
+ * touches data gets the company from here, never from its own arguments.
+ *
+ * Step 05 replaced the KV notes tools, note resources and the summarize
+ * prompt with read-only sales tools. Step 06 adds paged and summary reads
+ * and the first write (create_order). Every sales tool reaches Neon only
+ * through forTenant (db/client.ts): Hyperdrive, the connector role, one
+ * transaction with the company set, and row-level security behind it.
+ */
+export function createServer(tenant: TenantContext): McpServer {
+  const server = new McpServer({ name: "stockroom-sales-assistant", version: "0.9.0" });
+
+  // Sales tools: fixed SQL, scoped to the caller's company.
+  registerDescribeSchema(server, tenant);
+  registerAnswerBusinessQuestion(server, tenant);
+  registerCompareDesigns(server, tenant);
+  registerListOrders(server, tenant);
+  registerGetSalesSummary(server, tenant);
+  registerCreateOrder(server, tenant);
+
+  // Step 09: the MCP Apps screens. list_orders and get_sales_summary point
+  // at the orders table and the sales chart; open_order_form opens the order
+  // form, which calls create_order when the user submits.
+  registerWidgetResources(server);
+  registerOrderForm(server, tenant);
+
+  // Step 08: search by meaning (policies and product descriptions), and
+  // the admin tool that loads a policy. Same forTenant, same RLS.
+  registerSearchTools(server, tenant);
+
+  // Company tools: members from step 04, and step 07's companies,
+  // settings, invitations and removals (D1 and Neon, admin checks inside).
+  registerListCompanyMembers(server, tenant);
+  registerCompanyTools(server, tenant);
+
+  return server;
+}

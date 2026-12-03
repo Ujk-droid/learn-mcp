@@ -1,0 +1,22 @@
+{
+  "about": "Twelve questions, six per company: five the company's policies answer and one they don't. Each answerable question names the passage (document and rule number) that must appear in the top three. Questions are in a user's own words, not copied from the rules. Run with: npm run eval:retrieval",
+  "companies": {
+    "fern-valley": "db/policies/fern-valley",
+    "riverside": "db/policies/riverside"
+  },
+  "items": [
+    { "company": "fern-valley", "question": "Can I give our biggest customer 12% off this order?", "expect": { "document": "discounts", "line": 2 } },
+    { "company": "fern-valley", "question": "How long does a customer have to send back stock they haven't opened?", "expect": { "document": "returns", "line": 1 } },
+    { "company": "fern-valley", "question": "A shop wants to return orange juice we delivered yesterday. Is that allowed?", "expect": { "document": "returns", "line": 3 } },
+    { "company": "fern-valley", "question": "When can a new customer start paying us on 30 day terms?", "expect": { "document": "credit-terms", "line": 2 } },
+    { "company": "fern-valley", "question": "Do we charge interest when an invoice is paid late?", "expect": { "document": "credit-terms", "line": 5 } },
+    { "company": "fern-valley", "question": "What time does the warehouse open on Saturdays?", "expect": "abstain" },
+
+    { "company": "riverside", "question": "How much discount can I offer without asking for approval?", "expect": { "document": "discounts", "line": 1 } },
+    { "company": "riverside", "question": "A customer found broken items in their delivery last week. Can they still report it?", "expect": { "document": "returns", "line": 2 } },
+    { "company": "riverside", "question": "Who pays the courier when a customer sends goods back?", "expect": { "document": "returns", "line": 4 } },
+    { "company": "riverside", "question": "What's the most credit we normally give one customer?", "expect": { "document": "credit-terms", "line": 3 } },
+    { "company": "riverside", "question": "What happens to a customer whose account is more than a month overdue?", "expect": { "document": "credit-terms", "line": 4 } },
+    { "company": "riverside", "question": "Can I bring my dog to the office on Fridays?", "expect": "abstain" }
+  ]
+}

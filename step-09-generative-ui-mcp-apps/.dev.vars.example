@@ -1,0 +1,37 @@
+# Local secrets for `wrangler dev` go in .dev.vars (never committed).
+# Copy this file to .dev.vars and replace the placeholder.
+
+# Signs and encrypts Better Auth's cookies and tokens. Generate your own
+# (at least 32 random bytes); never reuse the production value locally.
+BETTER_AUTH_SECRET=replace-with-a-long-random-secret
+
+# Local dev runs on this origin, so it overrides the deployed URL in wrangler.jsonc.
+BETTER_AUTH_URL=http://localhost:8787
+
+# wrangler dev connects to Neon across the internet, where a connect sometimes
+# fails. Try it up to 5 times locally (production tries 2; see wrangler.jsonc).
+DB_CONNECT_ATTEMPTS=5
+
+# No database string here. Step 08 keeps these files, all git-ignored (.env*):
+#
+#   .env              the CONNECTOR role (stockroom_app), for `wrangler dev` and
+#                     `npm test` (Wrangler's local stand-ins for the Hyperdrive bindings):
+#                     CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:<password>@<step-09-dev host>/neondb?sslmode=require
+#                     CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE=postgresql://stockroom_app:<password>@<enterprise dev host>/<db>?sslmode=require
+#   .env.step-09-dev  the OWNER role on step-09-dev, for migrations, seeds and test setup:
+#                     DATABASE_URL=postgresql://neondb_owner:<password>@<step-09-dev host>/neondb?sslmode=require
+#   .env.step-09      the OWNER role on step-09 (production), for `npm run db:migrate:prod`:
+#                     DATABASE_URL=postgresql://neondb_owner:<password>@<step-09 host>/neondb?sslmode=require
+#   .env.workers-ai   Step 08: for `npm run embed` and `npm run eval:retrieval -- --embedder=bge-m3`
+#                     (the Worker itself uses the AI binding and needs neither):
+#                     WORKERS_AI_ACCOUNT_ID=<your Cloudflare account id>
+#                     WORKERS_AI_API_TOKEN=<an API token with ONLY the "Workers AI: Read" permission>
+#                     Not in .env: Wrangler loads .env too, and a CLOUDFLARE_API_TOKEN there
+#                     would replace your login for deploys.
+#   .env.tenant-enterprise-dev   the OWNER role on the dedicated database's dev copy
+#   .env.tenant-enterprise       the OWNER role on the dedicated database (production)
+#                     (each holds one DATABASE_URL=...; `npm run db:migrate:all` walks them all)
+#
+# Use Neon's DIRECT connection strings (connection pooling off): Hyperdrive
+# does the pooling. The connector's production strings go only into
+# `wrangler hyperdrive create`, never into a file.

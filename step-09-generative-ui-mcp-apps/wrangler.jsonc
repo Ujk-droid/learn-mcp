@@ -1,0 +1,108 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Each step deploys as its own Worker, so earlier steps stay live while graded.
+	"name": "learn-mcp-step-09",
+	"main": "src/index.ts",
+	// No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
+	"compatibility_date": "2026-12-03",
+	// The live URL is <name>.<subdomain>.workers.dev, so keep workers.dev on,
+	// and say so explicitly rather than relying on the default.
+	"workers_dev": true,
+	// No preview URLs. Each upload would otherwise also get its own public
+	// <version>-learn-mcp-step-09.<subdomain>.workers.dev URL, running that
+	// version's code against the SAME production D1, Hyperdrive and secret, and
+	// a valid token is accepted there too. An old version with a bug would stay
+	// reachable after you fixed it. We test locally and with the Inspector instead.
+	"preview_urls": false,
+	// Better Auth's database: users, sessions, companies, members, OAuth
+	// clients and tokens. Auth data only, never business data.
+	// Step 09 has its OWN auth database, so nothing here can change step 08's
+	// live users or signing keys while step 08 is graded
+	// (created with `npx wrangler d1 create learn-mcp-step-09-auth`).
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "learn-mcp-step-09-auth",
+			"database_id": "0c3c966f-7359-4ba7-8e9a-71e838d67a3a",
+			"migrations_dir": "migrations"
+		}
+	],
+	// Hyperdrive: Cloudflare's connection pool in front of Neon. The Worker
+	// reads env.HYPERDRIVE.connectionString and connects as the CONNECTOR role
+	// (stockroom_app: no BYPASSRLS, can't change the schema) to the step-09
+	// branch. Query caching is OFF for this config (created with
+	// --caching-disabled): a cache keys on SQL text and parameters, not on the
+	// company set by set_config, so it could hand one company another's rows.
+	//
+	// Locally, `wrangler dev` and `npm test` don't use this id. They connect to
+	// the step-09-dev branch through the string in .env:
+	//   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:...
+	// (Wrangler loads .env into its own environment; the string is never in this file.)
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			// Shared tier: Hyperdrive config learn-mcp-step-09 (--caching-disabled).
+			"id": "50999193c4a640a0b0ebec78faf487f2"
+		},
+		{
+			// Step 07: the ENTERPRISE tier. One company's own Neon database (its
+			// own Neon project, or at least its own database), through its own
+			// Hyperdrive config, also with caching disabled and the connector role.
+			// forTenant routes a company here when D1's `tenant` row says
+			// tier = 'dedicated', database = 'HYPERDRIVE_ENTERPRISE'.
+			// Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.
+			"binding": "HYPERDRIVE_ENTERPRISE",
+			// Hyperdrive config learn-mcp-step-09-enterprise (--caching-disabled).
+			"id": "ac7428d4b462479f880bb7f201ecd10e"
+		}
+	],
+	// Step 07: a cache of per-company settings. Every key starts with the
+	// company (org:<orgId>:settings, built by tenantKey), so two companies can
+	// never share an entry. Neon stays the source of truth; KV may be up to a
+	// minute stale in other locations, which is fine for settings.
+	// The namespace's title on Cloudflare is learn-mcp-step-09-tenant-cache
+	// (titles are unique per account); the binding name the code reads stays
+	// TENANT_CACHE.
+	"kv_namespaces": [
+		{
+			"binding": "TENANT_CACHE",
+			"id": "15ae471908b744a393f0592baa139f53"
+		}
+	],
+	// Step 08: Workers AI, for embeddings (search by meaning). Nothing to
+	// create: it comes with the account. src/search/embed.ts calls
+	// @cf/baai/bge-m3 through it. `wrangler dev` and `npm test` don't call it:
+	// the tests set EMBEDDER=test (vitest.config.ts), a deterministic offline embedder.
+	"ai": {
+		"binding": "AI"
+	},
+	"vars": {
+		// The Worker's public origin. Better Auth builds the token issuer and its
+		// endpoint URLs from it, and the MCP resource is <this>/mcp.
+		// .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.
+		"BETTER_AUTH_URL": "https://learn-mcp-step-09.uzma-mcp.workers.dev",
+		// How many times forTenant tries to CONNECT before saying the database is
+		// unavailable (src/db/client.ts), for the shared and dedicated databases
+		// alike. Only the connect is retried, never a query, and never on another
+		// database. 2 here: in production the Worker reaches Hyperdrive inside
+		// Cloudflare. The tests and `wrangler dev` use 5, because their connects
+		// cross the internet.
+		"DB_CONNECT_ATTEMPTS": "2",
+		// Which embedder search uses (src/search/embedders.ts): "bge-m3" is the
+		// real model through the AI binding. The tests set "test", a deterministic
+		// offline embedder (vitest.config.ts). Embeddings from different models
+		// are never compared: each search only reads rows made by its own model.
+		"EMBEDDER": "bge-m3"
+	},
+	// Secrets are declared by NAME only, so `wrangler types` knows about them and
+	// `wrangler dev` warns if one is missing. The values never go in this file:
+	// `npx wrangler secret put BETTER_AUTH_SECRET` for production, .dev.vars locally.
+	// There is no DATABASE_URL secret any more: the Worker reaches Neon only
+	// through the HYPERDRIVE binding, and the owner role's string never leaves
+	// your machine (.env.step-09-dev and .env.step-09, for migrations and seeds).
+	"secrets": {
+		"required": [
+			"BETTER_AUTH_SECRET"
+		]
+	}
+}

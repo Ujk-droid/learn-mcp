@@ -1,0 +1,16 @@
+{
+  "about": "Product questions for npm run compare:search: three that name a product code (the size or pack code in the product's name; this catalog has no SKU column), four in a user's own words, and two the catalog can't answer. Each lists the products that count as right in the top three, or \"abstain\".",
+  "items": [
+    { "kind": "code", "question": "How much is the 750ml?", "expect": ["Dish Soap 750ml"] },
+    { "kind": "code", "question": "Do we sell anything in a 1kg bag?", "expect": ["Arabica Coffee Beans 1kg"] },
+    { "kind": "code", "question": "Which item is the 100ml one?", "expect": ["Toothpaste 100ml"] },
+
+    { "kind": "meaning", "question": "something to wash up greasy pans", "expect": ["Dish Soap 750ml"] },
+    { "kind": "meaning", "question": "a hot drink for the office", "expect": ["Arabica Coffee Beans 1kg", "Green Tea 100 bags"] },
+    { "kind": "meaning", "question": "something for getting clothes clean", "expect": ["Laundry Pods 30 pack"] },
+    { "kind": "meaning", "question": "a salty snack to share at a party", "expect": ["Sea Salt Crisps 150g"] },
+
+    { "kind": "off-topic", "question": "a vaccine cold box", "expect": "abstain" },
+    { "kind": "off-topic", "question": "Can I bring my dog to the office on Fridays?", "expect": "abstain" }
+  ]
+}

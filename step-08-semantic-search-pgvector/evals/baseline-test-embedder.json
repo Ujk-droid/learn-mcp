@@ -1,0 +1,9 @@
+{
+  "embedder": "test-hash-v1",
+  "threshold": 0.3,
+  "foundInTop3": 6,
+  "answerable": 10,
+  "correctAbstentions": 2,
+  "offTopic": 2,
+  "wrongAbstentions": 3
+}

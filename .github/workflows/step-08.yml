@@ -1,0 +1,54 @@
+# Step 08: the retrieval question set in CI.
+#
+# Runs in YOUR fork's GitHub Actions on every push that touches step 08.
+# It never touches Neon or Cloudflare and needs no secrets: it starts a
+# throwaway Postgres with pgvector, runs all of step 08's migrations on it,
+# then runs the retrieval eval with the deterministic test embedder, and
+# fails if found-in-top-3 or correct abstentions drop below the baseline
+# committed in evals/baseline-test-embedder.json.
+name: step-08 retrieval
+
+on:
+  push:
+    paths: ["step-08-semantic-search-pgvector/**", ".github/workflows/step-08.yml"]
+  pull_request:
+    paths: ["step-08-semantic-search-pgvector/**", ".github/workflows/step-08.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-08-semantic-search-pgvector
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          # A throwaway database inside the job: this password protects nothing.
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Local only, so no TLS (src/db/connection-string.ts allows that for localhost only).
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-08-semantic-search-pgvector/package-lock.json
+      - run: npm ci
+      - name: Query check (no database)
+        run: npm run check:queries
+      - name: Migrations 0001 to 0010
+        run: node scripts/migrate.ts
+      - name: Retrieval eval with the test embedder, against the baseline
+        run: node scripts/eval-retrieval.ts --embedder=test --baseline evals/baseline-test-embedder.json

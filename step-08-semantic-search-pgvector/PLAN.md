@@ -1,146 +1,171 @@
 # Step 08 plan: search by meaning with pgvector
 
-Written by Claude from the step README, as a plan only: **no code, no copy, no Neon or Cloudflare changes.** Step 08 starts after step 07 is deployed and its tests pass against `step-07-dev` and the dedicated database.
+**Status:** the code, migration and tests are written by Claude. **Nothing has touched Neon or Cloudflare yet:** no migration has run against a real database, nothing is deployed, and no secret or branch was created. Section 5 is the list of what you run, in order.
 
 ## 1. The shape of it
 
 ```
-question ──► embed() ── AI binding: @cf/baai/bge-m3 (1,024 numbers)   [tests/CI: deterministic test embedder]
+question ──► embed() ── AI binding: @cf/baai/bge-m3 (1,024 numbers)   [tests and CI: EMBEDDER=test, offline]
                 │
                 ▼
 forTenant(tenant, readOnly) ─► router (shared or dedicated DB) ─► set_config(app.tenant_id)
                 │
                 ▼
-SELECT … FROM policy_passages WHERE org_id = $1 ORDER BY embedding <=> $2 LIMIT 3   (+ forced RLS)
+SELECT … FROM policy_passages WHERE org_id = $1 AND model = <same model>
+ ORDER BY embedding <=> $2 LIMIT 3                                   (+ forced RLS)
                 │
-       top similarity ≥ threshold ?  ── yes ─► passages with document, line, similarity (cite them)
-                                     └─ no ──► { passages: [], abstained: true, message }
+       similarity ≥ threshold ?  ── yes ─► passages with document, rule number, similarity (cite them)
+                                 └─ no ──► { passages: [], abstained: true, message }
 ```
 
-Search by meaning is just more rows in the same tables, under the same row-level security and the same tenant router. There is no separate vector database (AGENTS.md).
+Search by meaning is more rows in the same databases, under the same row-level security and the same tenant router. There is no separate vector database.
 
-## 2. Copy and branch (README prompt 1)
+## 2. What was built
 
-- **Copy:** step 07 into `step-08-semantic-search-pgvector/`. Skip README.md, NOTES.md, PLAN.md, TENANCY.md's results (keep the file), `.dev.vars`, `.env*`, node_modules, .wrangler and dist.
-- **Renames:** Worker `learn-mcp-step-08`, D1 `learn-mcp-step-08-auth`, and scripts and env files to `step-08` / `step-08-dev`.
-- **Neon, yours:** create branch `step-08` from `step-07`, and `step-08-dev` from `step-08`. On the `stockroom-enterprise` project, create branches for step 8 too, so step 07's dedicated database stays as graded. Name them, for example, `step-08` and `step-08-dev`, and point `.env.tenant-enterprise*` at them.
-- **README note:** prompt 1 mentions a connection-string secret. As in steps 6 and 7, the Worker uses Hyperdrive bindings only.
+### Copied from step 07
 
-## 3. Tables (migration 0009, README prompt 3)
+- Everything except README.md, NOTES.md, PLAN.md, TENANCY.md, `.dev.vars`, `.env*`, node_modules, .wrangler and the screenshots.
+- **Renamed:** Worker `learn-mcp-step-08`, D1 `learn-mcp-step-08-auth`, env files `.env.step-08` and `.env.step-08-dev`, and `compatibility_date` 2026-12-02.
+- **Placeholders again:** the D1, KV and two Hyperdrive ids in `wrangler.jsonc` are placeholders (`000…`, `111…`, `222…`), so step 08 can never write to step 07's resources.
+- `npm install` has run. Step 07's connect-only retry, the `nextCursor` text fix and the tenant router came across unchanged.
 
-```sql
-CREATE SCHEMA extensions;
-CREATE EXTENSION IF NOT EXISTS vector SCHEMA extensions;
-```
+### Migration `db/migrations/0009_policy_passages.sql`
 
-- **`policy_documents`**
-  - columns: `org_id`, `document_id` (identity), `slug` (e.g. `discounts`), `title`, `version`, `updated_at`, `updated_by`
-  - PK `(org_id, document_id)`
-  - `UNIQUE (org_id, slug)`
-- **`policy_passages`**
-  - columns: `org_id`, `document_id`, `line` (the rule number), `content` (a CHECK on length), `embedding extensions.vector(1024) NOT NULL`
-  - PK `(org_id, document_id, line)`
-  - FK `(org_id, document_id)` → documents `ON DELETE CASCADE`
-- **`products`**
-  - new columns: `description text` (CHECK length) and `description_embedding extensions.vector(1024)`, which stays null until embedded
-- **Security on the new tables** (same as step 6):
-  - `ENABLE` and `FORCE` row-level security
-  - a `tenant_isolation` policy `TO stockroom_app` with `USING` and `WITH CHECK` on `current_setting('app.tenant_id', true)`
-  - connector grants: `SELECT, INSERT, DELETE` on passages, and `SELECT, INSERT, UPDATE` on documents
-  - `REVOKE TRUNCATE`
-- **⚠️ Function rights (the risk to check first).** Step 06's migration 0007 runs `ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`. So pgvector's functions, created by the owner, will probably **not** be executable by `stockroom_app`, and `<=>` will fail with `42501`. The plan:
-  - put the extension in its own `extensions` schema
-  - `GRANT USAGE ON SCHEMA extensions TO stockroom_app;`
-  - `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA extensions TO stockroom_app;`
-  - pgvector's functions are plain C functions with no SECURITY DEFINER. `check:roles` already fails on any SECURITY DEFINER function.
-  - Queries name the operator explicitly, e.g. `OPERATOR(extensions.<=>)`, or the connector role gets `search_path = public, extensions`. **Verify on step-08-dev first**, with one probe as the connector.
-- **Every tenant database:** `npm run db:migrate:all` (step 07's script) applies it to the shared database and every dedicated one. On Neon, `CREATE EXTENSION vector` needs the owner role, which the migrations already use.
-- **Static checks:** add the new tables to `BUSINESS_TABLES` (`check:queries`) and `MATRIX_TABLES` (the data matrix), so the RLS checks cover them automatically.
+- **pgvector in its own schema:** `CREATE SCHEMA extensions` and `CREATE EXTENSION vector WITH SCHEMA extensions`. If vector was already installed in another schema, the migration stops and tells you the one command that fixes it.
+- **Function rights:** 0007 revoked the default `EXECUTE` on functions, so this migration grants `USAGE ON SCHEMA extensions` and `EXECUTE ON ALL FUNCTIONS IN SCHEMA extensions` to `stockroom_app`. pgvector's functions are plain C functions, none `SECURITY DEFINER`.
+  - The migration then **checks** that the connector may call `extensions.cosine_distance`, and rolls back if not. So a `42501` would show up at migration time, not in a tool call.
+  - Queries name the operator with its schema, `OPERATOR(extensions.<=>)`, so nothing depends on `search_path`.
+- **`policy_documents`:** `(org_id, document_id)` key, `UNIQUE (org_id, slug)`, `version`, `embedding_model`, `updated_by`.
+- **`policy_passages`:** `(org_id, document_id, line)` key, `content` of at most 1,000 characters, `embedding extensions.vector(1024) NOT NULL`. The foreign key includes `org_id`, with `ON DELETE CASCADE`.
+- **`products`:** adds `description`, `description_embedding` and `description_embedding_model`, with a check that an embedding always names its model.
+- **Security, exactly like step 6:** RLS **enabled and forced** on both new tables, with a `tenant_isolation` policy `TO stockroom_app` with `USING` and `WITH CHECK` on `current_setting('app.tenant_id', true)`, and `REVOKE TRUNCATE`.
+- **Connector grants:** `SELECT, INSERT, UPDATE` on documents and `SELECT, INSERT, DELETE` on passages.
 
-## 4. Embeddings (README prompt 4)
+### Embeddings
 
-- **Binding:** `"ai": { "binding": "AI" }` in `wrangler.jsonc`. There's nothing to create: Workers AI comes with the account.
-- **`src/search/embed.ts`:** `embed(texts: string[]): Promise<number[][]>`.
-  - It calls `env.AI.run("@cf/baai/bge-m3", { text })` in batches.
-  - It throws unless every vector has exactly 1,024 finite numbers. It logs only counts, never the text.
-- **Test embedder** (`EMBEDDER=test`, set in vitest.config's bindings and in CI): deterministic and offline.
-  - It hashes lower-cased word stems into 1,024 buckets, then normalises, so texts sharing words get high cosine similarity.
-  - It's good enough to test plumbing, isolation and abstention, but **not** to judge real retrieval quality. The measured run uses bge-m3.
-- **Same model for questions and passages:** an embedding only means something next to embeddings from the same model, with the same dimensions and training. If they differ, "nearest" is noise. Store the model name with each document (`embedding_model`), and refuse to search across a mismatch.
-- **Policies** (`db/policies/<company>/*.md`): three short documents per company, discounts, returns and credit terms, each written as numbered rules.
-  - Company A's maximum discount is 10% and company B's is 15%, so the same question has different correct answers.
-  - Both companies are fictional and get fresh test orgs, as the tests already do.
-- **`npm run embed`:** a Node script. It splits each document into one passage per numbered rule, embeds the passages, and loads them for a company: `-- --org <orgId>` for each database (shared or dedicated).
-  - Embedding from Node needs the Workers AI REST API, so it needs an API token in a git-ignored `.env` (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` with *Workers AI: Read* only).
-  - The alternative is a local-only `/admin/embed` route under `wrangler dev`, using the binding. The REST script is simpler to reason about, so I recommend it.
-- **Product descriptions:** the demo products have no descriptions yet. Add a short description per product in the migration (for `demo`, copied by the seed) and embed them with `npm run embed -- --products`.
-  - The README's example, "something for keeping vaccines cold", needs a cold-chain product. Add one or two, e.g. an insulated cool box and ice packs.
-  - Adding products changes the demo totals in the step 5 to 7 tests, so put them in a new category and update `DEMO`.
+- **`src/search/embedders.ts`** (shared by the Worker, the scripts and the tests):
+  - the two embedders, each with its model name and threshold: bge-m3 starts at **0.55** (to be tuned in section 5), and the test embedder uses 0.30;
+  - the check that every vector has exactly 1,024 finite numbers;
+  - the deterministic test embedder: word stems hashed into 1,024 buckets, then normalised.
+- **`src/search/embed.ts`** (the Worker): calls `@cf/baai/bge-m3` through the new `AI` binding in batches, or the test embedder when `EMBEDDER=test`. It logs counts, never texts.
+- **The same model for questions and passages:** every stored embedding records its model, and every search reads only rows made by the model it used for the question. A test proves that a passage labelled with another model is never returned.
 
-## 5. Tools (README prompts 5 and 6)
+### Search and the tools
 
-- **`search_sales_policy`** (read-only):
-  - input `{ question: string 3–500 chars }`
-  - embeds the question **before** opening the transaction, so no connection is held during the network call
-  - inside `forTenant(readOnly)`: `ORDER BY embedding <=> $2 LIMIT 3`, with `1 - distance` as similarity
-  - returns `{ passages: [{ document, title, line, text, similarity }], abstained, message }`
-  - below the threshold (starting at 0.55 for bge-m3, tuned by the eval), it returns no passages, `abstained: true`, and "the company's policies don't cover this; say so"
-  - its description tells the model to quote and cite `document` and `line`
-- **`find_products`** (read-only):
-  - input `{ description: string, limit 1–10 }`
-  - the same pattern on `products.description_embedding`, skipping nulls, with the same threshold and abstention
-- **`add_policy_document`** (admin only, `destructiveHint: true`, because it replaces a version):
-  - input `{ slug, title, text }`, with at most 50 rules and 20,000 characters, each rule at most 1,000 characters
-  - splits the rules, embeds them all first, then **one transaction**: upsert the document (`version + 1`), delete its old passages, insert the new ones
-  - members get a "Forbidden" tool error
-- **None takes a company id.** The step 07 cross-tenant test (every tool refuses `org_id`) covers them automatically.
+- **`src/search/policies.ts`:** `splitRules` (one passage per numbered rule, with limits of 50 rules, 1,000 characters per rule and 20,000 in all), `replaceDocument`, `searchPolicies`, `searchProducts` and `setProductDescription`.
+  - It takes a company-bound query, so the Worker (through `forTenant`) and the scripts (as the connector) run the **same** SQL.
+  - Every statement says `org_id = $1`.
+- **`src/tools/search.ts`**, three new tools (15 in all):
+  - **`search_sales_policy`** (read-only): embeds the question **before** opening the transaction, returns up to 3 passages with document, rule number and similarity, and the text tells the model to cite them as (document, rule N). Below the threshold it returns `abstained: true`, with a message to say the policies don't cover it.
+  - **`find_products`** (read-only): the same pattern over product descriptions, with `limit` from 1 to 10.
+  - **`add_policy_document`** (admins only, `destructiveHint: true`): splits and embeds first, then replaces the document in one transaction (version + 1, old passages deleted). Members get "Forbidden", and documents that are too large get a clear error.
+- **Data:**
+  - `db/policies/fern-valley/` (discount limit **10%**) and `db/policies/riverside/` (limit **15%**), each with discounts, returns and credit terms as numbered rules;
+  - `db/policies/product-descriptions.json`, with descriptions for the 16 demo products;
+  - `src/db/seed.ts` now copies the descriptions and their embeddings too.
 
-## 6. Isolation tests (README prompt 5; checklist "Tenant isolation")
+### Scripts
 
-- Two companies with **overlapping wording** (both have a "discount" rule):
-  - company A's search returns only A's document ids
-  - B's returns B's discount limit
-  - the same question gets each company's own rule
-- **Data matrix:** the new tables are added to `MATRIX_TABLES`, so reads with no `WHERE`, writes into another company, and `TRUNCATE` are all checked automatically.
-- **Dedicated tier:** Enzo's company (step 07's test) gets its own policies in its own database. Searching from a shared company never returns them.
-- **Planted bug:** drop the `WHERE org_id = $1` from the search SQL in a fixture. `check:queries` must fail, and RLS alone must still keep B's passages out.
+- **`npm run embed -- --org <id> --policies <folder> --products`:** loads policies and/or product descriptions for one company, written **as the connector for that company** (`SET LOCAL ROLE` plus `set_config`), so RLS checks every row. There is also `embed:prod`, and the dedicated database is reached with `--env-file` (section 5).
+- **`npm run eval:retrieval`:** loads both companies' policies under fresh company ids inside **one transaction that is always rolled back**, then asks each question through `searchPolicies`, the same function the tool uses. It reports **found in top 3**, **correct abstentions** and **wrongly abstained**.
+  - `--sweep` prints the scores at every threshold from 0.20 to 0.85.
+  - `--baseline` fails if a score drops; `--write-baseline` records today's scores.
+- **`evals/retrieval.json`:** 12 questions, 6 per company (5 answerable and 1 off-topic), in a user's own words.
+- **The Workers AI token** for the scripts lives in **`.env.workers-ai`** (`WORKERS_AI_ACCOUNT_ID`, `WORKERS_AI_API_TOKEN`), not `.env`, because Wrangler loads `.env` and would use a `CLOUDFLARE_API_TOKEN` there for deploys. The names are documented in `.dev.vars.example`.
+- **`src/db/connection-string.ts`:** one narrow exception, allowing `sslmode=disable` only for `localhost` and `127.0.0.1`, for CI's throwaway container. Every other host still gets `verify-full`.
 
-## 7. Measuring retrieval (README prompt 7)
+### CI: `.github/workflows/step-08.yml`
 
-- **`evals/retrieval.json`:** 12 items, 6 per company (5 answerable, 1 off-topic). Each item is `{ company, question, expect: { document, line } | "abstain" }`, with questions in a user's own words, not copied from the rules.
-- **`npm run eval:retrieval`:**
-  - seeds two fresh companies, embeds their policies and asks each question through the same search function
-  - reports **found-in-top-3** (answerable questions whose expected passage is in the top three) and **abstention** (off-topic questions that abstained, and answerable ones that wrongly abstained)
-  - with `--embedder=bge-m3` it's the measured run, which tunes the threshold. Record the numbers and threshold in NOTES.md.
-- **CI** (`.github/workflows/step-08.yml`, in the fork):
-  - a `pgvector/pgvector:pg17` service container, with no Neon credentials in CI
-  - runs the migrations, then the eval with `EMBEDDER=test`
-  - compares the results with `evals/baseline-test-embedder.json` and fails if either number drops
-- **Words vs meaning:** three product-code questions (e.g. "SKU GT-100"). Compare `to_tsvector` / `ILIKE` with vector search. Add hybrid search (reciprocal rank fusion) only if the question set shows a gain.
+- It is at the **repo root**, because GitHub only runs workflows from there.
+- On pushes that touch step 08, it starts `pgvector/pgvector:pg17` (no Neon or Cloudflare, no secrets), runs `check:queries`, migrations 0001 to 0009, and the eval with the test embedder against `evals/baseline-test-embedder.json`.
+- **The baseline file doesn't exist yet:** you create it in section 5, step 8. Until then CI fails with a message saying how.
 
-## 8. Indexes and cost (README prompt 8)
+### Tests
 
-- **At this size** (tens of passages per company), `EXPLAIN ANALYZE` will show a sequential scan, which is exact and fast.
-- **HNSW index:** `CREATE INDEX … USING hnsw (embedding extensions.vector_cosine_ops)`.
-  - With the tenant filter, HNSW finds its nearest neighbours first and filters after. It can return **fewer than three** of the company's passages unless `hnsw.ef_search` is raised, or pgvector 0.8's `hnsw.iterative_scan` is on.
-  - Show both in `EXPLAIN`, and explain when it starts to matter: thousands of passages per company.
-- **Storage:** 1,024 float4 values ≈ 4 KB per passage, plus its text, so about 4–5 MB per 1,000 passages before indexes. HNSW roughly doubles that.
-- **Workers AI:** check bge-m3's price per million input tokens on the Workers AI pricing page linked in the step (I haven't fetched it). 1,000 rules of about 40 tokens each is about 40,000 tokens, a tiny cost. Each search embeds one question.
+- **`tests/search.test.ts`** (no database): rule splitting and its limits, the embedders, the tools' annotations, "Forbidden" for a member, and input refusals.
+- **`tests/tenancy/search-isolation.test.ts`** (Neon):
+  - the same question gets each company's own discounts rule (10% vs 15%);
+  - five questions, and **no passage ever comes from the other company**;
+  - citations, abstention, and a company with no policies abstaining;
+  - replacing a document removes its old rules and bumps the version;
+  - a passage from another model is never returned;
+  - `find_products` finds dish soap by purpose, abstains on "vaccine cold box", and another company sees none of the products;
+  - the **dedicated tier**: Hana's policy lives only in her own database, and no shared company finds it.
+- **Data matrix:** `policy_documents` and `policy_passages` are added to `MATRIX_TABLES` and `BUSINESS_TABLES`, with new write probes (a document for another company, deleting another company's passages, `TRUNCATE policy_passages`). The expected tool list is now 15.
 
-## 9. What you'll run (when step 08 starts)
+### Checked here, without Neon
 
-1. **Neon:** create the branches in section 2, then copy the owner strings into `.env.step-08-dev` / `.env.step-08` and the enterprise env files.
-2. Run `npm run db:migrate:all`. Then, on step-08-dev as the connector, run `SELECT '[1,2,3]'::extensions.vector OPERATOR(extensions.<=>) '[1,2,4]'`. It must work, not return `42501`. Set the connector passwords on the new branches.
-3. **Cloudflare:**
-   - an API token for the eval and embed script (*Workers AI: Read*), in `.env`
-   - two Hyperdrive configs for step 8, caching disabled
-   - a KV namespace and D1 for step 8
-   - a new `BETTER_AUTH_SECRET`
-4. Run `npm run embed -- --org <each company>` for each database, then `npm run eval:retrieval -- --embedder=bge-m3` to tune the threshold, then `npm test`, then deploy.
-5. Test in Claude and ChatGPT: a policy question in your own words, an off-topic question (it must abstain), a product search, and the same question from both companies. Take the screenshots and record the defence video (this step is a milestone).
+- `npm run typecheck` passes, and `npm run check:queries` passes (36 source files, 9 migrations).
+- The suite with no `.env` files: **141 passed, 81 skipped** (every Neon test skips), 0 failed, including the 20 new no-database tests.
+- **Offline simulation with the test embedder** (same embedder and splitter, cosine in JavaScript):
+  - every search-isolation question gives the expected result;
+  - on `evals/retrieval.json` it finds about **6 of 10**, with 3 answerable questions wrongly abstained and **2 of 2** correct abstentions, at threshold 0.30. That's expected from an embedder that matches words, not meaning; the real numbers come from bge-m3 in section 5.
 
-## 10. Open questions for you
+## 3. Choices made on the open questions
 
-- Is a Cloudflare API token on your machine (Workers AI read-only) acceptable for `npm run embed` and the eval? The alternative is a local-only route under `wrangler dev`.
-- Is it fine to add one or two cold-chain products to the demo catalog? That changes the demo totals the earlier tests use, in a new category.
-- CI runs in your fork's GitHub Actions against a throwaway pgvector container, not Neon. OK?
+| Question | What I did | Change it if… |
+| --- | --- | --- |
+| API token on your machine, or a local-only route? | Token, in `.env.workers-ai`, *Workers AI: Read* only | you'd rather not keep a token locally |
+| Add cold-chain products to the demo? | **No.** New products would change the step 5 to 7 totals (`products` = 16, `slow_movers`). The 16 existing products got descriptions instead. "Something for keeping vaccines cold" therefore **abstains**, which is correct for this catalog and a good abstention demo. | you want the README's example to find a product |
+| CI against a throwaway pgvector container? | Yes | — |
+
+## 4. Prompts 7 and 8: done
+
+- **Prompt 7, second half: done.** `npm run compare:search` (step-08-dev, rolled back) compared search by words and by meaning on 9 product questions, 3 of them product codes. Classic hybrid (full text + meaning) showed no net gain, because full text broke an abstention. **Meaning + codes** scored 9/9, so `find_products` now also matches size and pack codes in product names, merged by reciprocal rank fusion (`productCodes` and `searchProducts` in `src/search/policies.ts`, with tests).
+- **Prompt 8: done.** `npm run explain:hnsw` (step-08-dev, rolled back) ran `EXPLAIN ANALYZE` before and after an HNSW index, with `hnsw.ef_search` and iterative scan for the tenant filter. Migration `0010_passages_hnsw_index.sql` adds the index and `hnsw.iterative_scan = strict_order` on the connector role. The storage and Workers AI cost estimate is in NOTES.md. Deployed, and tested in Claude and ChatGPT.
+- **NOTES.md: drafted.** It has the URL, scores, threshold, demo, screenshots, prompts 7 and 8 and the cost. Still to do: the defence video link and the "In my own words" section.
+- **Still to apply:** migration 0010 (`npm run db:migrate:all`, then `npm run db:migrate:all:prod`), then redeploy, so the live server gets 0010 and product-code search.
+
+## 5. What you run, in order
+
+Run everything from `step-08-semantic-search-pgvector/`. Never paste a connection string, password or token into the chat.
+
+**A. Neon branches and env files**
+
+1. **Main project:**
+   - create branch `step-08` from `step-07`, and `step-08-dev` from `step-08`;
+   - put each branch's **owner** string (connection pooling off) in `.env.step-08` and `.env.step-08-dev` as `DATABASE_URL=...`.
+2. **`stockroom-enterprise` project:**
+   - create `step-08` from the branch step 07 uses in production, and `step-08-dev` from `step-08`;
+   - put their owner strings in `.env.tenant-enterprise` and `.env.tenant-enterprise-dev`.
+3. `npm run db:migrate:all -- --status`: expect 0001 to 0008 applied and **0009 pending** on both dev databases.
+4. `npm run db:migrate:all`: applies 0009 to step-08-dev, then enterprise `step-08-dev`. If it stops on "installed in another schema", follow the message.
+5. **Neon SQL Editor, on each dev branch:** give the connector a **new** password (new branches copy step 07's), `ALTER ROLE stockroom_app WITH LOGIN PASSWORD '<new>';`, then delete that query from the history.
+6. **`.env`:** the two connector strings for the dev branches, `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` and `..._HYPERDRIVE_ENTERPRISE` (see `.dev.vars.example`).
+7. **Role checks:** `npm run check:roles` and `node --env-file=.env.tenant-enterprise-dev scripts/check-roles.ts`. Both must pass.
+   - Optional probe, in the SQL Editor on step-08-dev: `SET ROLE stockroom_app; SELECT '[1,2,3]'::extensions.vector OPERATOR(extensions.<=>) '[1,2,4]'::extensions.vector; RESET ROLE;`. It must return a number, not `42501`.
+
+**B. Baseline, tests and the measured run**
+
+8. `npm run eval:retrieval -- --write-baseline evals/baseline-test-embedder.json`: the test embedder, on step-08-dev, rolled back. Commit the file; CI compares against it.
+9. `NODE_OPTIONS=--network-family-autoselection-attempt-timeout=2000 npx vitest run --fileParallelism=false --maxWorkers=2`. All must pass; the only expected skip is the "dedicated database unreachable" test.
+10. **Cloudflare dashboard:** create an API token with **only** *Workers AI: Read*. Put `WORKERS_AI_ACCOUNT_ID` and `WORKERS_AI_API_TOKEN` in `.env.workers-ai`, a new git-ignored file (not `.env`).
+11. `npm run eval:retrieval -- --embedder=bge-m3 --sweep`: choose the threshold with the most found-in-top-3 **and** 2 of 2 correct abstentions. If it isn't 0.55, change `EMBEDDERS["bge-m3"].threshold` in `src/search/embedders.ts`. Record the numbers and the threshold for NOTES.md.
+
+**C. Cloudflare resources and production data**
+
+12. **Production databases** (first, because the Hyperdrive configs need the new connector passwords):
+    - `npm run db:migrate:all:prod`;
+    - set **new** connector passwords on both `step-08` branches;
+    - `npm run check:roles:prod` and `node --env-file=.env.tenant-enterprise scripts/check-roles.ts`.
+13. Create the step 08 resources and replace the placeholders in `wrangler.jsonc`:
+    - `npx wrangler d1 create learn-mcp-step-08-auth`
+    - `npx wrangler kv namespace create TENANT_CACHE`
+    - `npx wrangler hyperdrive create learn-mcp-step-08 --connection-string="<step-08 CONNECTOR string>" --caching-disabled`
+    - `npx wrangler hyperdrive create learn-mcp-step-08-enterprise --connection-string="<enterprise step-08 CONNECTOR string>" --caching-disabled`
+    - then `npx wrangler d1 migrations apply learn-mcp-step-08-auth --remote`
+14. `npx wrangler secret put BETTER_AUTH_SECRET`, with a **new** value.
+15. Deploy (`npm run deploy`), sign in as two users in two companies, and find the company ids:
+    - `npx wrangler d1 execute learn-mcp-step-08-auth --remote --command "SELECT id, name FROM organization"`
+16. **Load the data**, for each company:
+    - `npm run db:seed:prod -- --org <id>`
+    - `npm run embed:prod -- --org <first id> --policies fern-valley --products`
+    - `npm run embed:prod -- --org <second id> --policies riverside --products`
+    - **Dedicated company:** add its `tenant` row (as in step 07), then `node --env-file=.env.tenant-enterprise --env-file-if-exists=.env.workers-ai scripts/embed.ts --org <id> --policies fern-valley --products` (after seeding it as step 07 did).
+17. **Test in Claude and ChatGPT** as both companies:
+    - a policy question in your own words (cited);
+    - an off-topic question (it must abstain);
+    - a product search by meaning;
+    - the same discount question from each company (10% vs 15%).
+    Take `claude.png` and `chatgpt.png`, and record the defence video (this step is a milestone).
+18. Ask Claude for the rest: prompt 7's words-vs-meaning comparison, prompt 8's `EXPLAIN` and HNSW index, and NOTES.md.

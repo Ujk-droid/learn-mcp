@@ -1,0 +1,2 @@
+# One-off admin script: resets a password in the shared remote auth database. Never commit it.
+scripts/reset-password.mjs

@@ -225,3 +225,9 @@ All three sales tools are read-only (`readOnlyHint: true`) and scoped to the cal
 **Why 3NF:** A shop that was first in Saddar later moved to Gulshan, so in the old data it showed up with two different addresses. But if my WhatsApp contact changes, only the number changes in one place.
 
 **Copy kept on purpose (`unit_price`):** Suppose I ate a biryani two months ago when its price was 500, and now the same biryani costs 600. The slip from when I ate it will still show the old price, and later slips will show 600.
+
+## Reflection
+
+- What I learned: I had implemented the steps I've done so far before, but I implemented many things without knowing why. Now the reasons for implementing them have become clear, and every step clears my concepts.
+- What was hard and how I solved it: I have used Neon databases before, so there was no problem. It is my favourite, so nothing in it was hard for me.
+- What I'll learn next: Next, I want to learn how logout, two-factor authentication and forgot password are added to a connector. Every other step is clearing my concepts.

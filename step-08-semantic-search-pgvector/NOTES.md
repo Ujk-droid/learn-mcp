@@ -141,3 +141,9 @@ Each company gets the right answer to its own questions, and the system never to
 ### The pgvector grant
 
 pgvector picks out answers according to our query and gives us the most likely answer. All the keys were taken back from the cashier, and only this one key was given, because the cashier's only job is to create slips.
+
+## Reflection
+
+- What I learned: I had implemented the steps I've done so far before, but I implemented many things without knowing why. Now the reasons for implementing them have become clear, and every step clears my concepts.
+- What was hard and how I solved it: We used pgvector. I have done this before with Qdrant, so this wasn't hard either.
+- What I'll learn next: Next, I want to learn how logout, two-factor authentication and forgot password are added to a connector. Every other step is clearing my concepts.

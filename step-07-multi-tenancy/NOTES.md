@@ -120,3 +120,9 @@ The settings are named with the company's (org's) name. If it were just "setting
 ### Removing a member
 
 No, it doesn't work like that. The guard has the current list, so if an employee has left, they can't get in, because the list is checked against D1 every time.
+
+## Reflection
+
+- What I learned: Every company has its own building.
+- What was hard and how I solved it: Nothing was hard; every step is clearing my concepts.
+- What I'll learn next: Next, I want to learn how logout, two-factor authentication and forgot password are added to a connector. Every other step is clearing my concepts.

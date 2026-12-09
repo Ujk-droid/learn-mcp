@@ -63,3 +63,9 @@ If the screen had another door, the data would not stay secure.
 ### The user confirms the order
 
 When an order is placed, we are the ones who know what we need, so the AI can't do this job for us.
+
+## Reflection
+
+- What I learned: I had implemented the steps I've done so far before, but I implemented many things without knowing why. Now the reasons for implementing them have become clear, and every step clears my concepts.
+- What was hard and how I solved it: I learned that branches have a limit on the free plan. My limit was crossed, so I deleted the old dev branches.
+- What I'll learn next: Next, I want to learn how logout, two-factor authentication and forgot password are added to a connector. Every other step is clearing my concepts.

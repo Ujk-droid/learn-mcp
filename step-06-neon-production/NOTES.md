@@ -100,3 +100,9 @@ Hyperdrive can keep a kind of cache inside it. That's why we turned its caching 
 ### Transactions
 
 If a transaction is left half-done, our account won't lose the money for good, and the money won't reach the other person either. And once the transaction goes through after we click, the work is done.
+
+## Reflection
+
+- What I learned: I also know about databases, that every company has its own data. It means a separate building has a separate gate.
+- What was hard and how I solved it: Nothing was hard; every step is clearing my concepts.
+- What I'll learn next: Next, I want to learn how logout, two-factor authentication and forgot password are added to a connector. Every other step is clearing my concepts.

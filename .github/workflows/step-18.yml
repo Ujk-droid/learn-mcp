@@ -1,0 +1,149 @@
+# Step 18: CI/CD. Test on every push, deploy to staging from main, gate on the
+# eval, then deploy to production only after a person approves.
+#
+#   push or PR ──► test ──(main only)──► deploy-staging ──► eval-gate ──► deploy-production
+#                                                                          (waits for approval)
+#
+# OFF BY DEFAULT. The three deploy jobs run only when the repository variable
+# STEP18_DEPLOY is "true" (Settings → Secrets and variables → Actions →
+# Variables), so pushing this file deploys nothing until you turn it on.
+#
+# What it needs (GitHub → Settings → Secrets and variables → Actions):
+#   secrets   CLOUDFLARE_API_TOKEN   a token with "Edit Cloudflare Workers" for YOUR account only
+#             CLOUDFLARE_ACCOUNT_ID
+#             ANTHROPIC_API_KEY      for the eval gate (it costs a few cents a run)
+#             STAGING_EVAL_TOKEN     an MCP access token for STAGING (MCP Inspector).
+#                                    It's short-lived: refresh it just before you
+#                                    approve a release. An expired one FAILS the gate,
+#                                    which blocks the release (the safe way to fail).
+#   variables STEP18_DEPLOY          "true" to turn the deploy jobs on
+#             EVAL_MIN_PASS_RATE     optional, default 0.9 (share of prompts with the right tool)
+#   environment "production"         Settings → Environments → New environment
+#                                    "production", with YOU as a required reviewer:
+#                                    that is the manual approval.
+#
+# CI never touches Neon or any connection string: run migrations by hand first
+# (RELEASE.md), and the test job uses a throwaway database.
+name: step-18 ci-cd
+
+on:
+  push:
+    paths: ["step-18-deploy-and-test/**", ".github/workflows/step-18.yml"]
+  pull_request:
+    paths: ["step-18-deploy-and-test/**", ".github/workflows/step-18.yml"]
+
+permissions:
+  contents: read
+
+# One release at a time; a newer push waits rather than racing an older one.
+concurrency:
+  group: step-18-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: step-18-deploy-and-test
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          # A throwaway database inside the job: these passwords protect nothing.
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      OWNER_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgresql://stockroom_app:ci-only@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Architecture check
+        run: npm run check:architecture
+      - name: Query check
+        run: npm run check:queries
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Migrations on the throwaway database
+        run: node scripts/migrate.ts
+      - name: Let the connector role log in (CI only)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE stockroom_app WITH LOGIN PASSWORD 'ci-only';"
+      - name: Retrieval eval against the baseline
+        run: node scripts/eval-retrieval.ts --embedder=test --baseline evals/baseline-test-embedder.json
+      - name: Tests, including the cross-tenant suite
+        run: npx vitest run --fileParallelism=false
+
+  deploy-staging:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STEP18_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Deploy to staging
+        run: npm run deploy:staging
+
+  eval-gate:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      EVAL_MCP_TOKEN: ${{ secrets.STAGING_EVAL_TOKEN }}
+      EVAL_SERVER_URL: https://learn-mcp-step-18-staging.uzma-mcp.workers.dev/mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Choice-only eval against staging (blocks the release below the gate)
+        run: node scripts/evals.ts --choice-only --min-pass-rate "${{ vars.EVAL_MIN_PASS_RATE || '0.9' }}"
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: step-18-deploy-and-test/evals/results.md
+          if-no-files-found: ignore
+
+  deploy-production:
+    needs: eval-gate
+    runs-on: ubuntu-latest
+    # The required reviewer on this environment is the manual approval.
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Deploy to production
+        run: npm run deploy:production

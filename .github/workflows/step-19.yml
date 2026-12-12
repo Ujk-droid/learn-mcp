@@ -1,0 +1,70 @@
+# Step 19: tests (the dashboard and its isolation suite included), the architecture check and the retrieval eval in CI.
+#
+# Runs in YOUR fork's GitHub Actions on every push that touches step 19.
+# It never touches Neon or Cloudflare and needs no secrets: it starts a
+# throwaway Postgres with pgvector, runs all of step 19's migrations on it,
+# gives the connector role (stockroom_app, no BYPASSRLS) a login, and runs:
+#   1. the architecture check (ARCHITECTURE.md's rules);
+#   2. the query check and the typecheck;
+#   3. the retrieval eval against its committed baseline;
+#   4. the whole Vitest suite in the Workers runtime, INCLUDING the
+#      cross-tenant suite in tests/tenancy/ (the dedicated enterprise database
+#      isn't here, so only its tests skip, and say why).
+name: step-19 tests
+
+on:
+  push:
+    paths: ["step-19-generative-ui-dashboard/**", ".github/workflows/step-19.yml"]
+  pull_request:
+    paths: ["step-19-generative-ui-dashboard/**", ".github/workflows/step-19.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-19-generative-ui-dashboard
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          # A throwaway database inside the job: these passwords protect nothing.
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Local only, so no TLS (src/db/connection-string.ts allows that for localhost only).
+      # The OWNER, for migrations and test setup.
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      OWNER_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      # The CONNECTOR, exactly as the Worker connects through Hyperdrive.
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgresql://stockroom_app:ci-only@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-19-generative-ui-dashboard/package-lock.json
+      - run: npm ci
+      - name: Architecture check
+        run: npm run check:architecture
+      - name: Query check (no database)
+        run: npm run check:queries
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Migrations 0001 to 0017
+        run: node scripts/migrate.ts
+      - name: Let the connector role log in (CI only)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE stockroom_app WITH LOGIN PASSWORD 'ci-only';"
+      - name: Retrieval eval with the test embedder, against the baseline
+        run: node scripts/eval-retrieval.ts --embedder=test --baseline evals/baseline-test-embedder.json
+      - name: Tests, including the cross-tenant suite
+        run: npx vitest run --fileParallelism=false

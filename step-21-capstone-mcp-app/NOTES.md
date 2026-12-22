@@ -1,96 +1,43 @@
-# NOTES — TechExa Stockroom (Step 21 Capstone)
+# Step 21 Capstone MCP App — Notes & Verification Log
 
-## Product
-**TechExa Stockroom** is a real, portfolio- and client-demo-ready multi-tenant inventory and purchasing MCP app, owned and positioned by **TechExa Vision** (https://techexavision.com). It is Stockroom's next product after the sales assistant: staff run the stockroom by asking Claude or ChatGPT, and the right screen appears in the chat.
+- **Project:** `learn-mcp-step-21` (`step-21-capstone-mcp-app`)
+- **Live Worker URL:** `https://learn-mcp-step-21.uzma-mcp.workers.dev`
+- **Last Verified Version ID:** `2c656aa5-5f90-41e0-a93f-ed5aa0497017`
+- **Tenant / Org Verified:** Apex Steel (`org_apex_steel`) synced to personal account (`uzma21@test.com`, org ID `uQ2gzC2LWEu4OCCpEUmn9sE1ZLWXbA0B`) and also synced to `F8SSn09uF6gHr4VLinWxH1gCGOpQlSCz` for parity
 
-## Users & roles (per company)
-- Roles: `staff` and `manager` (per company, via Better Auth organization plugin).
-- **Fresh role verification on every call**: membership/role is re-checked against D1 on every request (never cached in the token and never trusted from tool input). Removal or demotion takes effect on the next call.
-- Tenant identity (`orgId`, `userId`, `role`, tier) is resolved once per request from the verified token and carried as the tenant context; no tool/resource/prompt accepts a company or user id.
+## Key Fixes & Features
+1. **PostgreSQL `bigint` ID Coercion (`src/tools/*`)**
+   - `node-postgres` returns `bigint` IDs as strings, which previously failed Zod `z.number().int()` validation.
+   - Coerced IDs with `Number(...)` and widened row ID types to `number | string` in:
+     - `src/tools/inventory.ts` (`list_products`, `get_stock_level`, `record_stock_movement`)
+     - `src/tools/purchase-orders.ts` (create, approve, send, get PO handlers + line `product_id`)
+     - `src/tools/suppliers.ts` (`list_suppliers`)
+     - `src/tools/dashboard.ts` (`low_stock_items`)
+2. **Stockroom Dashboard Inline SVG Chart (`widgets/dashboard.tsx`, `widgets/shared/styles.css`)**
+   - Added a lightweight `StockCompareChart` comparing **On hand** vs **Reorder point** per SKU with legend, responsive `viewBox`, and `0`-value handling.
+   - Built widgets (`widgets/dist/bundle.ts`) and passed `npm run typecheck`.
+3. **Opening Stock Sync (`stock_movements`)**
+   - Synced opening movements so live KPIs reflect real inventory instead of `0.00`:
+     - Products: `6`
+     - Low / out: `2` (`WLD-MIG-ER70S6` 9 vs 10, `SS-SHT-304-2` 6 vs 8)
+     - Open POs: `0`
+     - On-hand value: `7,304.00`
 
-## Seeded demo tenants (RLS isolation proof)
-Two sample companies seeded in the same Neon data set (shared tables, `org_id` on every business row, RLS enforced per transaction):
-1. **Apex Steel & Fabrication Supplies** — a steel/metal fabrication & materials distributor (steel bar, sheet, welding consumables, fabrication hardware; suppliers and POs reflect metal trade).
-2. **Corner Cart Retail** — an SME/retail stockroom (packaged goods and everyday supplies; smaller reorder quantities and retail suppliers).
+## Live Verification (Claude)
+- **Stockroom Dashboard & `list_products`:** Rendered KPIs, 6 SKUs, and comparison chart with no schema errors.
+- **Supplier Return Policies (RAG):** Verified terms for Prime Steel Distributors (Net 15), Gulf Metals Trading (Net 30), and WeldPro Supplies (Net 30).
+- **Abstention Check:** Properly refused/abstained on unrecorded warehouse chemical/pet rules.
+- **Billing / Subscription:** Verified Free plan (`20/300` calls, resets `2027-01-01`), Team (`$29/mo`), Business (`$99/mo`), and Stripe Checkout upgrade flow.
 
-A cross-tenant test suite proves neither company can read or mutate the other's data (shared tables with RLS).
+## Architecture Note
+- This is an MCP App (`@modelcontextprotocol/ext-apps`), so UI renders inside the AI host via registered tools and widget resources rather than standalone multi-page frontend web routes.
 
-## Core requirements (capstone core)
-- Remote MCP server on Cloudflare Workers (Streamable HTTP `/mcp`, stateless `createMcpHandler`, MCP SDK v2).
-- Multi-tenant sign-in: Better Auth + D1 (auth only), companies + roles (`staff`/`manager`) via organization plugin; fresh role check every call.
-- Business data in Neon Postgres, normalized to 3NF, every business row carries `org_id`; row-level security (`USING`/`WITH CHECK` on `current_setting('app.tenant_id', true)`, set per transaction via `set_config(..., $1, true)`, connector role without `BYPASSRLS`, Hyperdrive with query caching off).
-- 4 intent-based MCP Apps widgets (React): **stock table**, **reorder form**, **purchase-order card**, **KPI dashboard** (model picks the screen from intent).
-- Security: `SECURITY.md` with threat model + a test per risk; token audience checks; least-privilege tools; elicitation confirmations before destructive actions; injection test on supplier/order notes; no secrets committed.
-- 25-prompt eval set (stockroom worker + manager) covering tool + screen choice, defined in `evals/prompts.json`; run and results per client are pending.
-- Pending: staging/prod environments, CI/CD and a release checklist with rollback.
-- `CLIENT.md` draft with pricing and cost reasoning; discovery notes, demo feedback and acceptance results are pending.
+## My Own Words & Reflection
+Working through this capstone taught me how differently an MCP App behaves compared to a traditional full-stack web app. At first, I kept looking for standard frontend routes and dashboard charts—until I realized the AI host itself *is* the interface, and our job is to feed it clean, strongly typed tool outputs and lightweight widgets.
 
-## Architecture (Mermaid)
-```mermaid
-flowchart LR
-  subgraph Clients["AI clients"]
-    C1["Claude / Claude Desktop"]
-    C2["ChatGPT (custom MCP)"]
-  end
+The biggest hands-on lesson was debugging real data end-to-end:
+- Even when migrations and seeding succeed, a subtle type mismatch like PostgreSQL `bigint` returning as a string can break Zod validation at runtime. Fixing that cleanly across `inventory`, `suppliers`, `purchase-orders`, and `dashboard` tools made everything click.
+- Seeing `On-hand value: 0.00` reminded me how important it is to verify *all* related tables (`stock_movements`, not just products and suppliers) before trusting a dashboard.
+- Once I synced the opening steel stock and added a pure inline SVG bar chart, watching Apex Steel's real inventory, return policies, abstention guardrail, and Stripe billing plans render seamlessly inside Claude felt like putting a production SaaS product right inside a chat window.
 
-  C1 -->|MCP Streamable HTTP /mcp + OAuth| W
-  C2 -->|MCP Streamable HTTP /mcp + OAuth| W
-
-  subgraph CF["Cloudflare Worker (learn-mcp-step-21)"]
-    W["MCP server\n(createMcpHandler, stateless)\n+ widget resources"]
-    G["Tenant guard\n(resolveTenant per request)\nrole re-checked in D1 every call"]
-    T["Tools (Zod-validated)\nstock / suppliers / POs / search / billing"]
-    UI["4 React widgets\nstock table · reorder form\nPO card · KPI dashboard"]
-    W --> G --> T
-    W --> UI
-  end
-
-  subgraph Auth["Auth (D1, auth only)"]
-    D1[(D1: users, sessions,\norgs, members, OAuth)]
-  end
-
-  subgraph Data["Business data (Neon, 3NF + RLS)"]
-    HD["Hyperdrive\n(query caching OFF)\nconnector role (no BYPASSRLS)"]
-    N[(Neon Postgres\nproducts, stock_movements,\nsuppliers, purchase_orders\n+ pgvector passages)]
-  end
-
-  subgraph Extras["Chosen extras"]
-    PV["pgvector semantic search\n(bge-m3 embeddings, cite/abstain)"]
-    ST["Stripe (test mode)\nself-serve plans + usage limits\ncheckout outside chat"]
-  end
-
-  G <-->|fresh role/membership| D1
-  T -->|set_config(app.tenant_id, LOCAL)\nper-transaction RLS| HD --> N
-  T --> PV --> N
-  T -->|usage gate per company| ST
-```
-
-## Chosen extras (2) — justified
-
-### (a) `pgvector` semantic search for supplier terms (`search_supplier_terms`, citing supplier + line, or abstaining)
-- **Client need:** Stockroom staff ask in natural language ("which supplier takes back unopened stainless sheet?", "lead time for MIG wire?") where keyword/SQL filters miss paraphrases across supplier terms, return rules and catalog notes.
-- **Why simpler isn't enough:** Exact `LIKE`/enum filters fail on wording variation and multi-field questions; a static FAQ can't stay tied to the tenant's own supplier records. Semantic retrieval over the company's own passages returns the right clause.
-- **Design:** Passages + embeddings in Neon under the same RLS (`org_id`), `bge-m3` (1024-dim) via Workers AI; `search_supplier_terms` cites supplier + line (source) or abstains below a similarity threshold. A fixed retrieval question set runs in CI.
-- **Running cost:** Neon storage for vectors/index (small, within free/launch tier for demo scale) + Workers AI embedding calls (billed per request; pennies at demo volume, scales with passages indexed). No separate vector DB to run.
-
-### (b) Stripe self-serve billing reusing Step 20 (per-company usage limits; client-owned third-party API/account costs separated)
-- **Client need:** TechExa Vision sells Stockroom to many small companies; each company needs its own plan and a clear limit so one tenant can't run up shared costs. Managers self-serve upgrades without a sales call.
-- **Why simpler isn't enough:** A single flat deployment with no limits leaks cost across tenants and can't be sold as a product; manual invoicing doesn't scale for many small SME tenants and blocks self-serve onboarding.
-- **Design:** Reuse Step 20 billing (per-company plan in D1/tenant settings, usage counted per company in a Durable Object `CompanyUsage` with `org:<orgId>` name, limit checked on every tool call by the guard, Stripe test-mode checkout outside chat via sealed link + webhook). Fresh role check: only a manager of that company may start checkout.
-- **Running cost:** Stripe test mode is free; live Stripe fees are % per transaction (client-owned Stripe account). Durable Object usage counter is pennies at this scale on Workers paid/free limits. **Third-party API/account costs (Stripe account/fees, Workers AI, Neon beyond free tier, domain) are separated and borne by the client/TechExa account as drafted in CLIENT.md — never hidden in app logic.**
-
-## Skipped extras — 1-line justifications (v1 scope discipline; future TechExa Vision add-ons)
-- **SSO (enterprise IdP):** No pilot customer requires their own IdP in v1; org+password/magic-link sign-in ships faster, and SSO is a packaged add-on when an enterprise buyer asks.
-- **Dedicated enterprise DB (per-tenant Neon project):** Both demo tenants fit shared tables + RLS; a dedicated DB adds routing/migration cost and is justified only for a contracted enterprise-isolation SLA (router already supported).
-- **Durable Objects for drafts/rate limits (beyond usage counter):** v1 flows (lookup, reorder, PO create) complete in single/short calls; draft-order state can wait until multi-turn drafting is a proven need (usage counter DO kept only because billing requires it).
-- **Queues:** No bulk import/async fan-out in v1 scope; CSV price-list import is a v1.1 add-on once a client brings real volume.
-- **Workflows:** No multi-step waiting approval/delivery job in v1; PO approval is a synchronous manager action for now, promoted to a Workflow when delivery tracking is required.
-- **Tasks:** No long-running report in v1; stock/KPI queries return within a tool call, so Tasks would add surface area without a long job to track.
-- **Events:** No external subscriber/webhook consumer in v1; in-app state is the source of truth, and `stock.low`/PO events become an add-on when a client integrates downstream systems.
-- **Directory listing:** Product is a client-demo/portfolio build first; directory submission (Claude/ChatGPT) is a distribution add-on once v1 is validated with a pilot.
-
-## Scope lock
-This NOTES.md is the agreed v1 scope. Only core + the two justified extras above are in scope; anything else requires an explicit need, cost note, and NOTES.md update before building.
-
-## Tenant scoping name (PRD alignment)
-PRD language uses `company_id`; the existing tenant/auth plumbing uses `orgId`/`org_id` (Better Auth organization id). **Adapter rule:** `org_id` IS the company id (`company_id == org_id`) end-to-end. Every DB row uses `org_id`; every tenant key uses `org:<orgId>:...`; RLS uses `current_setting('app.tenant_id', true)` set per transaction from the verified `tenant.orgId`. No tool accepts company/user ids. New inventory tables follow the same `org_id` convention for consistency and RLS enforcement.
+If I take this further for real client work at TechExa Vision, I'd keep the same incremental discipline: separate tenant orgs, strict schema validation, human-in-the-loop approvals for destructive actions, and lightweight visual widgets that give business owners instant clarity without bloating the bundle.

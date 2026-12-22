@@ -54,6 +54,11 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .chart .bar { fill: var(--accent); }
 .chart text { fill: var(--text); font: 12px var(--font); }
 .chart .value { fill: var(--text-soft); }
+.stock-compare { width: 100%; }
+.stock-compare-legend { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; color: var(--text-soft); font-size: var(--font-text-sm-size, 13px); }
+.stock-compare-key { display: inline-flex; align-items: center; gap: 6px; }
+.stock-compare-swatch { width: 10px; height: 10px; border-radius: 2px; flex: 0 0 auto; }
+.stock-compare-chart { min-width: 280px; }
 details { margin-top: 10px; }
 summary { cursor: pointer; color: var(--text-soft); }
 

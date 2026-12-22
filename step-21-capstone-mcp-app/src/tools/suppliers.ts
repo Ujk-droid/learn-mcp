@@ -73,16 +73,17 @@ export function registerSupplierTools(server: McpServer, tenant: TenantContext):
     async ({ query, limit }) => {
       try {
         const rows = await forTenant(tenant, (tx) =>
-          tx.query<{ id: number; name: string; email: string | null; lead_time_days: number; terms: string; active: boolean }>(
+          tx.query<{ id: number | string; name: string; email: string | null; lead_time_days: number; terms: string; active: boolean }>(
             `SELECT id, name, email, lead_time_days, terms, active FROM suppliers
               WHERE org_id = $1 AND ($2::text IS NULL OR name ILIKE '%' || $2 || '%')
               ORDER BY name ASC LIMIT $3`,
             [query ?? null, limit],
           ), { readOnly: true });
-        const text = rows.length
-          ? `Suppliers (${rows.length}):\n` + rows.map((supplier) => `- [${supplier.id}] ${supplier.name} (lead ${supplier.lead_time_days}d) — ${supplier.terms.slice(0, 120)}${supplier.terms.length > 120 ? "…" : ""}`).join("\n")
+        const suppliers = rows.map((supplier) => ({ ...supplier, id: Number(supplier.id) }));
+        const text = suppliers.length
+          ? `Suppliers (${suppliers.length}):\n` + suppliers.map((supplier) => `- [${supplier.id}] ${supplier.name} (lead ${supplier.lead_time_days}d) — ${supplier.terms.slice(0, 120)}${supplier.terms.length > 120 ? "…" : ""}`).join("\n")
           : "No suppliers matched.";
-        return { content: [{ type: "text", text }], structuredContent: { suppliers: rows } };
+        return { content: [{ type: "text", text }], structuredContent: { suppliers } };
       } catch (error) {
         return databaseToolError(error);
       }

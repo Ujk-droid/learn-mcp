@@ -2,7 +2,7 @@ export const DIMENSIONS = 1024;
 
 export const EMBEDDERS = {
   test: { id: "test", model: "test-hash-1024", dimensions: DIMENSIONS, threshold: 0.25 },
-  "bge-m3": { id: "bge-m3", model: "@cf/baai/bge-m3", dimensions: DIMENSIONS, threshold: 0.55 },
+  "bge-m3": { id: "bge-m3", model: "@cf/baai/bge-m3", dimensions: DIMENSIONS, threshold: 0.58 },
 } as const;
 
 export type EmbedderName = keyof typeof EMBEDDERS;

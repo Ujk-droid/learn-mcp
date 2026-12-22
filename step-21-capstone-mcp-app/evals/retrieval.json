@@ -1,0 +1,22 @@
+{
+  "about": "Twelve supplier-terms questions, six per company: five the company's own passages answer and one off-topic abstention. Each answerable question names the passage (document and line number) that must appear in the top three. Run with: npm run eval:retrieval",
+  "companies": {
+    "apex-steel": "db/policies/apex-steel",
+    "corner-cart": "db/policies/corner-cart"
+  },
+  "items": [
+    { "company": "apex-steel", "question": "Which supplier takes back unopened stainless sheet?", "expect": { "document": "supplier-terms", "line": 1 } },
+    { "company": "apex-steel", "question": "Can cut-to-size plate be sent back?", "expect": { "document": "supplier-terms", "line": 2 } },
+    { "company": "apex-steel", "question": "How quickly do stocked stainless and aluminium items arrive?", "expect": { "document": "supplier-terms", "line": 3 } },
+    { "company": "apex-steel", "question": "Is there a restocking fee for unopened rebar bundles?", "expect": { "document": "supplier-terms", "line": 4 } },
+    { "company": "apex-steel", "question": "Do sealed welding electrodes have a return window?", "expect": { "document": "supplier-terms", "line": 7 } },
+    { "company": "apex-steel", "question": "What time does the head office open on Saturdays?", "expect": "abstain" },
+
+    { "company": "corner-cart", "question": "How long can an unopened case be returned?", "expect": { "document": "supplier-terms", "line": 1 } },
+    { "company": "corner-cart", "question": "Can perishable stock be returned?", "expect": { "document": "supplier-terms", "line": 2 } },
+    { "company": "corner-cart", "question": "What happens to cartons damaged in transit?", "expect": { "document": "supplier-terms", "line": 3 } },
+    { "company": "corner-cart", "question": "When do sealed household goods have to go back?", "expect": { "document": "supplier-terms", "line": 5 } },
+    { "company": "corner-cart", "question": "How long is delivery from HomeCare Distributors?", "expect": { "document": "supplier-terms", "line": 7 } },
+    { "company": "corner-cart", "question": "Can I bring my dog to the warehouse on Fridays?", "expect": "abstain" }
+  ]
+}

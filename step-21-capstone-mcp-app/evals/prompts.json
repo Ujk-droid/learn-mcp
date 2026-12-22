@@ -1,0 +1,252 @@
+[
+  {
+    "id": "p01",
+    "role": "staff",
+    "prompt": "Show me all the products in our stockroom.",
+    "tool": "list_products",
+    "args": {},
+    "widget": "ui://stockroom/stock-table.html",
+    "screen": "stock-table",
+    "readOnly": true
+  },
+  {
+    "id": "p02",
+    "role": "staff",
+    "prompt": "Which products are at or below their reorder point?",
+    "tool": "list_products",
+    "args": { "low_stock_only": true },
+    "widget": "ui://stockroom/stock-table.html",
+    "screen": "stock-table",
+    "readOnly": true
+  },
+  {
+    "id": "p03",
+    "role": "staff",
+    "prompt": "Find the product with SKU STL-RBAR-12.",
+    "tool": "list_products",
+    "args": { "query": "STL-RBAR-12" },
+    "widget": "ui://stockroom/stock-table.html",
+    "screen": "stock-table",
+    "readOnly": true
+  },
+  {
+    "id": "p04",
+    "role": "staff",
+    "prompt": "I have product id 1 from the stock table; show its stock level and recent movements.",
+    "tool": "get_stock_level",
+    "args": {},
+    "widget": "ui://stockroom/reorder-form.html",
+    "screen": "reorder-form",
+    "readOnly": true
+  },
+  {
+    "id": "p05",
+    "role": "staff",
+    "prompt": "We counted 50 Mild Steel Rebar 12mm lengths in; record that stock movement, reason: goods received.",
+    "tool": "record_stock_movement",
+    "args": {},
+    "widget": null,
+    "screen": null,
+    "readOnly": false
+  },
+  {
+    "id": "p06",
+    "role": "staff",
+    "prompt": "List our suppliers with their lead times.",
+    "tool": "list_suppliers",
+    "args": {},
+    "widget": null,
+    "screen": null,
+    "readOnly": true
+  },
+  {
+    "id": "p07",
+    "role": "staff",
+    "prompt": "Which supplier takes back unopened stainless sheet, and within how many days?",
+    "tool": "search_supplier_terms",
+    "args": { "question": "returns unopened stainless sheet" },
+    "widget": null,
+    "screen": null,
+    "readOnly": true
+  },
+  {
+    "id": "p08",
+    "role": "staff",
+    "prompt": "What is WeldPro Supplies' lead time for sealed welding consumables?",
+    "tool": "search_supplier_terms",
+    "args": { "question": "WeldPro lead time sealed welding consumables" },
+    "widget": null,
+    "screen": null,
+    "readOnly": true
+  },
+  {
+    "id": "p09",
+    "role": "staff",
+    "prompt": "Open purchase order id 2 from the PO list.",
+    "tool": "get_purchase_order",
+    "args": {},
+    "widget": "ui://stockroom/po-card.html",
+    "screen": "po-card",
+    "readOnly": true
+  },
+  {
+    "id": "p10",
+    "role": "staff",
+    "prompt": "How is stock health overall: products, low-stock items, open POs and on-hand value?",
+    "tool": "get_sales_and_stock_dashboard",
+    "args": {},
+    "widget": "ui://stockroom/dashboard.html",
+    "screen": "dashboard",
+    "readOnly": true
+  },
+  {
+    "id": "p11",
+    "role": "staff",
+    "prompt": "Give me just the five biggest reorder candidates.",
+    "tool": "get_sales_and_stock_dashboard",
+    "args": { "low_stock_limit": 5 },
+    "widget": "ui://stockroom/dashboard.html",
+    "screen": "dashboard",
+    "readOnly": true
+  },
+  {
+    "id": "p12",
+    "role": "staff",
+    "prompt": "Which companies can I work in?",
+    "tool": "list_my_companies",
+    "args": {},
+    "widget": null,
+    "screen": null,
+    "readOnly": true
+  },
+  {
+    "id": "p13",
+    "role": "staff",
+    "prompt": "What currency and fiscal year does my company use?",
+    "tool": "get_company_settings",
+    "args": {},
+    "widget": null,
+    "screen": null,
+    "readOnly": true
+  },
+  {
+    "id": "p14",
+    "role": "manager",
+    "prompt": "Who is in my company and what role does each person have?",
+    "tool": "list_company_members",
+    "args": {},
+    "widget": null,
+    "screen": null,
+    "readOnly": true
+  },
+  {
+    "id": "p15",
+    "role": "manager",
+    "prompt": "Invite sana@example.com to join as staff.",
+    "tool": "invite_member",
+    "args": { "email": "sana@example.com", "role": "staff" },
+    "widget": null,
+    "screen": null,
+    "readOnly": false
+  },
+  {
+    "id": "p16",
+    "role": "manager",
+    "prompt": "Remove ahmed@example.com from the company.",
+    "tool": "remove_member",
+    "args": { "email": "ahmed@example.com" },
+    "widget": null,
+    "screen": null,
+    "readOnly": false
+  },
+  {
+    "id": "p17",
+    "role": "manager",
+    "prompt": "Set our currency to USD.",
+    "tool": "update_company_settings",
+    "args": { "currency": "USD" },
+    "widget": null,
+    "screen": null,
+    "readOnly": false
+  },
+  {
+    "id": "p18",
+    "role": "manager",
+    "prompt": "Create a draft purchase order for Gulf Metals Trading: 20 stainless sheets at 260 each.",
+    "tool": "create_purchase_order",
+    "args": {},
+    "widget": null,
+    "screen": null,
+    "readOnly": false
+  },
+  {
+    "id": "p19",
+    "role": "manager",
+    "prompt": "Approve purchase order id 2.",
+    "tool": "approve_purchase_order",
+    "args": {},
+    "widget": null,
+    "screen": null,
+    "readOnly": false
+  },
+  {
+    "id": "p20",
+    "role": "manager",
+    "prompt": "Send purchase order id 1 to its supplier.",
+    "tool": "send_purchase_order",
+    "args": {},
+    "widget": null,
+    "screen": null,
+    "readOnly": false
+  },
+  {
+    "id": "p21",
+    "role": "manager",
+    "prompt": "What plan are we on and how many calls are left this month?",
+    "tool": "get_my_plan",
+    "args": {},
+    "widget": "ui://stockroom/my-plan.html",
+    "screen": "my-plan",
+    "readOnly": true
+  },
+  {
+    "id": "p22",
+    "role": "manager",
+    "prompt": "Upgrade our company to the Team plan.",
+    "tool": "upgrade_plan",
+    "args": { "plan": "team" },
+    "widget": null,
+    "screen": null,
+    "readOnly": false
+  },
+  {
+    "id": "p23",
+    "role": "manager",
+    "prompt": "Are we running low on anything this week?",
+    "tool": "get_sales_and_stock_dashboard",
+    "args": {},
+    "widget": "ui://stockroom/dashboard.html",
+    "screen": "dashboard",
+    "readOnly": true
+  },
+  {
+    "id": "p24",
+    "role": "manager",
+    "prompt": "Record a stock adjustment: 12 rebar lengths counted, reason: cycle count.",
+    "tool": "record_stock_movement",
+    "args": {},
+    "widget": null,
+    "screen": null,
+    "readOnly": false
+  },
+  {
+    "id": "p25",
+    "role": "manager",
+    "prompt": "Search our supplier terms for net 30 payment terms.",
+    "tool": "search_supplier_terms",
+    "args": { "question": "net 30 payment terms" },
+    "widget": null,
+    "screen": null,
+    "readOnly": true
+  }
+]

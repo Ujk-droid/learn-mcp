@@ -1,0 +1,191 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Each step deploys as its own Worker, so earlier steps stay live while graded.
+	//
+	// PARTLY SHARED (free-plan limits). The account is at 10/10 Hyperdrive
+	// configs, 10/10 Neon branches and 10/10 D1 databases, so step 20 REUSES:
+	//   - Hyperdrive learn-mcp-step-11 and learn-mcp-step-10-enterprise,
+	//   - Neon branches step-11 (production) and step-11-dev (local and tests),
+	//     which is why the .env.step-11* file names keep step 11's number,
+	//   - step 14's D1 (learn-mcp-step-14-auth) and step 14's BETTER_AUTH_SECRET:
+	//     the same users and companies as step 14 (each Worker still signs its
+	//     own tokens for its own URL, so a step 14 token is not accepted here).
+	// Step 21 has its OWN Worker, KV and CompanyUsage DO; no queues or Workflows.
+	// So:
+	//   - every Neon migration in this step must be ADDITIVE ONLY (new tables,
+	//     new nullable columns, new indexes): steps 11 to 19 run on the same
+	//     branches. Companies never collide there: each D1 makes its own random
+	//     company ids, and every business row is keyed by org_id;
+	//   - never delete the shared Hyperdrive configs, branches or step 14's D1
+	//     while any of steps 11 to 21 is live or graded.
+	"name": "learn-mcp-step-21",
+	"main": "src/index.ts",
+	// No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
+	// Step 21 was copied from step 20 on 2026-12-21 (UTC), but the Workers runtime (workerd)
+	// pinned by this step's wrangler only supports dates up to 2026-12-04, so
+	// `npm test` and `wrangler dev` refuse later dates. Use the newest date the
+	// local runtime supports; production behaves the same.
+	"compatibility_date": "2026-12-04",
+	// The live URL is <name>.<subdomain>.workers.dev, so keep workers.dev on,
+	// and say so explicitly rather than relying on the default.
+	"workers_dev": true,
+	// No preview URLs. Each upload would otherwise also get its own public
+	// <version>-learn-mcp-step-21.<subdomain>.workers.dev URL, running that
+	// version's code against the SAME production D1, Hyperdrive and secret, and
+	// a valid token is accepted there too. An old version with a bug would stay
+	// reachable after you fixed it. We test locally and with the Inspector instead.
+	"preview_urls": false,
+	// Step 17: Workers Logs and traces. Logs index the fields of every JSON
+	// object we console.log (one "tool_call" line per call, see
+	// src/observability/trace.ts), and traces record each request with our
+	// custom spans (tool, db.transaction, db.billing_lookup). Every
+	// request is sampled (1 = 100%) while you test; at real traffic lower
+	// head_sampling_rate (for example 0.1) to keep within the free allowance.
+	// Logs and traces are kept 7 days.
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1,
+		"logs": { "invocation_logs": true },
+		"traces": { "enabled": true, "head_sampling_rate": 1 }
+	},
+	// Better Auth's database: users, sessions, companies, members, OAuth
+	// clients and tokens. Auth data only, never business data.
+	// SHARED with step 14 and the steps after it (no free D1 left): the same
+	// users, companies, OAuth clients and signing keys, encrypted with step
+	// 14's BETTER_AUTH_SECRET, so this Worker must get that same secret.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "learn-mcp-step-14-auth",
+			"database_id": "3e771b31-548a-4136-ba39-33f1d179fb88",
+			"migrations_dir": "migrations"
+		}
+	],
+	// Hyperdrive: Cloudflare's connection pool in front of Neon. The Worker
+	// reads env.HYPERDRIVE.connectionString and connects as the CONNECTOR role
+	// (stockroom_app: no BYPASSRLS, can't change the schema) to the step-11
+	// branch. Query caching is OFF for this config (created with
+	// --caching-disabled): a cache keys on SQL text and parameters, not on the
+	// company set by set_config, so it could hand one company another's rows.
+	//
+	// Locally, `wrangler dev` and `npm test` don't use this id. They connect to
+	// the step-11-dev branch through the string in .env:
+	//   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:...
+	// (Wrangler loads .env into its own environment; the string is never in this file.)
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			// Shared tier: Hyperdrive config learn-mcp-step-11, SHARED with steps 11
+			// and 12 (free-plan limit, see the top of this file).
+			"id": "54764b8ee8b146dd8205b459b49e1b2b"
+		},
+		{
+			// Step 07: the ENTERPRISE tier. One company's own Neon database (its
+			// own Neon project, or at least its own database), through its own
+			// Hyperdrive config, also with caching disabled and the connector role.
+			// forTenant routes a company here when D1's `tenant` row says
+			// tier = 'dedicated', database = 'HYPERDRIVE_ENTERPRISE'.
+			// Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.
+			"binding": "HYPERDRIVE_ENTERPRISE",
+			// REUSED from step 10 (and shared with steps 11 and 12): Hyperdrive config learn-mcp-step-10-enterprise.
+			// Same enterprise database, and step 11 adds no enterprise-only schema,
+			// so a second config would only use up one of the free plan's 10
+			// Hyperdrive configs. Don't delete learn-mcp-step-10-enterprise while
+			// step 11 is live: both steps' dedicated tier would lose its database.
+			"id": "b0b79fe9764f4b738b0632876f819ad1"
+		}
+	],
+	// Step 07: a cache of per-company settings. Every key starts with the
+	// company (org:<orgId>:settings, built by tenantKey), so two companies can
+	// never share an entry. Neon stays the source of truth; KV may be up to a
+	// minute stale in other locations, which is fine for settings.
+	// Step 21 has its OWN namespace: learn-mcp-step-21-tenant-cache
+	// (titles are unique per account); the binding name the code reads stays
+	// TENANT_CACHE.
+	"kv_namespaces": [
+		{
+			"binding": "TENANT_CACHE",
+			"id": "be2be8e309124b96aeeec2a2a56c1f8d"
+		}
+	],
+	// Step 20 (extra b): CompanyUsage, one Durable Object per company
+	// (named org:<orgId> by src/billing/usage.ts), counting this month's tool
+	// calls against the plan's limit. It is the only DO in this build.
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "COMPANY_USAGE",
+				"class_name": "CompanyUsage"
+			}
+		]
+	},
+	// A Durable Object class is created by a migration, once. new_sqlite_classes:
+	// SQLite-backed storage, the kind the Workers Free plan offers.
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"CompanyUsage"
+			]
+		}
+	],
+	// Step 08: Workers AI, for embeddings (search by meaning). Nothing to
+	// create: it comes with the account. src/search/embed.ts calls
+	// @cf/baai/bge-m3 through it. `wrangler dev` and `npm test` don't call it:
+	// the tests set EMBEDDER=test (vitest.config.ts), a deterministic offline embedder.
+	"ai": {
+		"binding": "AI"
+	},
+	"vars": {
+		// The Worker's public origin. Better Auth builds the token issuer and its
+		// endpoint URLs from it, and the MCP resource is <this>/mcp.
+		// .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.
+		"BETTER_AUTH_URL": "https://learn-mcp-step-21.uzma-mcp.workers.dev",
+		// How many times forTenant tries to CONNECT before saying the database is
+		// unavailable (src/db/client.ts), for the shared and dedicated databases
+		// alike. Only the connect is retried, never a query, and never on another
+		// database. 2 here: in production the Worker reaches Hyperdrive inside
+		// Cloudflare. The tests and `wrangler dev` use 5, because their connects
+		// cross the internet.
+		"DB_CONNECT_ATTEMPTS": "2",
+		// Which embedder search uses (src/search/embedders.ts): "bge-m3" is the
+		// real model through the AI binding. The tests set "test", a deterministic
+		// offline embedder (vitest.config.ts). Embeddings from different models
+		// are never compared: each search only reads rows made by its own model.
+		"EMBEDDER": "bge-m3",
+		// Step 15: a poll only returns events at least this old (src/events/outbox.ts,
+		// pollEvents), so a cursor never passes an order transaction that is still
+		// committing. Longer than any order transaction; the tests use 0.
+		"EVENTS_SETTLE_SECONDS": "10",
+		// Step 16: tools require the stockroom:read or stockroom:write scope
+		// (src/security/guard.ts). "off" turns that check off, as an escape hatch
+		// if a client can't ask for the scopes; the role checks stay on either way.
+		"TOOL_SCOPES": "enforce",
+		// Step 20: billing (src/billing/, DISTRIBUTION.md).
+		// The plan of a company that never bought one. The tests use "business".
+		"DEFAULT_PLAN": "free",
+		// "on": limit messages and upgrade_plan offer Stripe Checkout. "off" for a
+		// ChatGPT directory listing, which may not show plans or link to checkout
+		// (OpenAI's guidelines, section 5.1): the limits stay, the upgrade links go.
+		"BILLING_UPSELL": "on",
+		// Stripe TEST-mode price ids, printed by `npm run stripe:setup` (not secrets).
+		"STRIPE_PRICE_TEAM": "price_1UmwBxBIVwPdPEaA1tIQYdfh",
+		"STRIPE_PRICE_BUSINESS": "price_1Umw8HBIVwPdPEaA7A4e0bxR"
+	},
+
+	// Step 20: STRIPE_SECRET_KEY (a TEST-mode key, sk_test_...) and
+	// STRIPE_WEBHOOK_SECRET (whsec_...) are Wrangler secrets too. Not "required":
+	// without them billing fails closed (no checkout, webhooks refused) and
+	// everything else works.
+	// Secrets are declared by NAME only, so `wrangler types` knows about them and
+	// `wrangler dev` warns if one is missing. The values never go in this file:
+	// `npx wrangler secret put BETTER_AUTH_SECRET` for production, .dev.vars locally.
+	// There is no DATABASE_URL secret any more: the Worker reaches Neon only
+	// through the HYPERDRIVE binding, and the owner role's string never leaves
+	// your machine (.env.step-11-dev and .env.step-11, for migrations and seeds).
+	"secrets": {
+		"required": [
+			"BETTER_AUTH_SECRET"
+		]
+	}
+}

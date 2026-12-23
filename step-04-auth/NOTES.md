@@ -2,6 +2,10 @@
 
 # Step 04 notes: auth with Better Auth and D1
 
+**Defence video:** https://youtu.be/Au2zVRVakyg
+
+# Step 04 notes: auth with Better Auth and D1
+
 **Defence video:** _(add the link here)_
 
 ## What's in this step

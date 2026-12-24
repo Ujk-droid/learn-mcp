@@ -4,6 +4,9 @@
 - **Live Worker URL:** `https://learn-mcp-step-21.uzma-mcp.workers.dev`
 - **Last Verified Version ID:** `2c656aa5-5f90-41e0-a93f-ed5aa0497017`
 - **Tenant / Org Verified:** Apex Steel (`org_apex_steel`) synced to personal account (`uzma21@test.com`, org ID `uQ2gzC2LWEu4OCCpEUmn9sE1ZLWXbA0B`) and also synced to `F8SSn09uF6gHr4VLinWxH1gCGOpQlSCz` for parity
+## Defence Video
+- [Step 21 Capstone Defence Video](https://youtu.be/QnnC_aTMn20)
+
 
 ## Key Fixes & Features
 1. **PostgreSQL `bigint` ID Coercion (`src/tools/*`)**

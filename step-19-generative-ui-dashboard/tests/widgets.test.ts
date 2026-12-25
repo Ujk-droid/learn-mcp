@@ -36,6 +36,7 @@ describe("MCP Apps widgets", () => {
       // Step 14: the TaskStatus screen.
       get_report_status: WIDGETS.taskStatus.uri,
       generate_sales_report: WIDGETS.taskStatus.uri,
+      show_sales_dashboard: WIDGETS.dashboard.uri,
     });
     // registerAppTool also fills the older key, for hosts that only read that one.
     expect(tools.find((t) => t.name === "list_orders")?._meta?.["ui/resourceUri"]).toBe(WIDGETS.ordersTable.uri);

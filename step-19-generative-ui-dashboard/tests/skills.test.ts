@@ -39,7 +39,7 @@ describe("the shared monthly-sales-review skill", () => {
     expect(entry.uri).toBe(SKILL_URIS.monthlySalesReview);
     expect(entry.frontmatter.name).toBe("monthly-sales-review");
     for (const tool of files["SKILL.md"]!.match(/`([a-z]+_[a-z_]+)`/g) ?? []) {
-      expect(["get_company_settings", "get_sales_summary", "list_orders", "open_order_form"]).toContain(tool.slice(1, -1));
+      expect(["get_company_settings", "get_sales_summary", "list_orders", "open_order_form", "show_sales_dashboard"]).toContain(tool.slice(1, -1));
     }
   });
 });

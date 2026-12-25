@@ -60,9 +60,13 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable
-      OWNER_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      # A non-superuser owner for migrations and test setup (matches Neon's
+      # neondb_owner, which is not a superuser). The postgres superuser creates it.
+      DATABASE_URL: postgresql://ci_owner:ci-only@localhost:5432/postgres?sslmode=disable
+      OWNER_DATABASE_URL: postgresql://ci_owner:ci-only@localhost:5432/postgres?sslmode=disable
       CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgresql://stockroom_app:ci-only@localhost:5432/postgres?sslmode=disable
+      # The throwaway superuser, used only to create the non-superuser owner role.
+      CI_POSTGRES_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,6 +81,14 @@ jobs:
         run: npm run check:queries
       - name: Typecheck
         run: npm run typecheck
+      - name: Create non-superuser owner role (CI only)
+        run: |
+          psql "$CI_POSTGRES_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE ci_owner WITH LOGIN PASSWORD 'ci-only' CREATEROLE;
+          GRANT ALL ON DATABASE postgres TO ci_owner;
+          ALTER DATABASE postgres OWNER TO ci_owner;
+          GRANT ALL ON SCHEMA public TO ci_owner;
+          SQL
       - name: Migrations on the throwaway database
         run: node scripts/migrate.ts
       - name: Let the connector role log in (CI only)

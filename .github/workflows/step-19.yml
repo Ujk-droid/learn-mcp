@@ -70,6 +70,7 @@ jobs:
           GRANT ALL ON DATABASE postgres TO ci_owner;
           ALTER DATABASE postgres OWNER TO ci_owner;
           GRANT ALL ON SCHEMA public TO ci_owner;
+          GRANT USAGE ON SCHEMA pg_toast TO ci_owner;
           CREATE SCHEMA IF NOT EXISTS extensions;
           CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;
           GRANT USAGE ON SCHEMA extensions TO ci_owner;

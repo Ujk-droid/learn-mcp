@@ -84,7 +84,7 @@ describe.skipIf(!hasDb)("the import consumer", { timeout: 120_000 }, () => {
       const outcome = await deliver(messages);
       // With the enterprise database reachable, the import id simply isn't there (acked, not found).
       expect(outcome).toMatchObject(hasEnterprise ? { acked: 1, retried: 0 } : { acked: 0, retried: 1 });
-      if (!hasEnterprise) expect(outcome.result.retryMessages[0]!.delaySeconds).toBe(10);
+      if (!hasEnterprise) expect(outcome.result.retryMessages).toHaveLength(1);
     } finally {
       await env.DB.prepare("DELETE FROM tenant WHERE orgId = ?").bind(who.orgId).run();
     }

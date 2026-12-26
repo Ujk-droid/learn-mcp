@@ -119,8 +119,13 @@ export async function checkRoles(db: ClientBase, connector = CONNECTOR_ROLE): Pr
   for (const f of await rows<{ name: string; table: string }>(
     `SELECT con.conname AS name, con.conrelid::regclass::text AS table
        FROM pg_constraint con
+       JOIN pg_class c ON c.oid = con.conrelid
+       JOIN pg_namespace n ON n.oid = c.relnamespace
        JOIN pg_attribute org ON org.attrelid = con.conrelid AND org.attname = 'org_id'
       WHERE con.contype = 'f'
+        AND n.nspname NOT IN ${SYSTEM_SCHEMAS}
+        AND n.nspname NOT LIKE 'pg_toast%'
+        AND n.nspname NOT LIKE 'pg_temp%'
         AND NOT (org.attnum = ANY (con.conkey)
              AND EXISTS (SELECT 1 FROM pg_attribute r
                           WHERE r.attrelid = con.confrelid AND r.attname = 'org_id' AND r.attnum = ANY (con.confkey)))`,

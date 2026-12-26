@@ -73,6 +73,8 @@ jobs:
           CREATE SCHEMA IF NOT EXISTS extensions;
           CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;
           GRANT USAGE ON SCHEMA extensions TO ci_owner;
+          ALTER SCHEMA extensions OWNER TO ci_owner;
+          ALTER EXTENSION vector OWNER TO ci_owner;
           SQL
       - name: Migrations 0001 to 0017
         run: node scripts/migrate.ts

@@ -84,7 +84,7 @@ jobs:
       - name: Create non-superuser owner role (CI only)
         run: |
           psql "$CI_POSTGRES_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE ci_owner WITH LOGIN PASSWORD 'ci-only' CREATEROLE;
+          CREATE ROLE ci_owner WITH LOGIN PASSWORD 'ci-only' CREATEROLE BYPASSRLS;
           GRANT ALL ON DATABASE postgres TO ci_owner;
           ALTER DATABASE postgres OWNER TO ci_owner;
           GRANT ALL ON SCHEMA public TO ci_owner;
